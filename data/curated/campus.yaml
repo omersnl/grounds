@@ -67,15 +67,15 @@ study_spots:
   Contemplative Commons: {quiet: 0.75, note: "Calm, by the pond"}
   Darden Library: {quiet: 0.8, note: "Business school, North Grounds"}
 
-# Service levels: https://parking.virginia.edu/transitroutes (read 2026-12-26).
-# Stop ORDER is reconstructed from UVA's published route descriptions, matched to
-# mapped stops. The page only publishes the exact path as an image.
-# service rows: [day_type, weekday|weekend, from_hour, to_hour, headway_minutes]
+# Service levels: https://parking.virginia.edu/transitroutes (read 2026-12-28).
+# Paths, stops and running times come from UVA's bus tracker; see pipeline/fetch_buses.py.
+# transloc: the tracker's route numbers. The first one is the path we model.
+# service rows: [day_type, weekday|weekend|any, from_hour, to_hour, headway_minutes]
 routes:
   - id: gold
     name: Gold Line
     color: "#c99700"
-    stops: ["Hereford Dr @ Johnson House (Northbound)", "Hereford Dr @ Runk Dining Hall", "Stadium Rd @ Runk Dining Hall", "Stadium Rd @ Alderman Rd", "Whitehead Rd @ Scott Stadium", "Whitehead Rd @ Chemistry Drive", "Emmet St @ Ridley Hall", "Emmet St @ Central Grounds Garage", "Emmet St @ Alumni Hall", "Emmet St @ Rothery Rd (Northbound)", "Emmet St @ Goodwin Bridge (Northbound)", "Massie Rd @ JPJ East Lot", "Massie Rd @ John Paul Jones Arena", "Arlington Blvd @ Millmont St"]
+    transloc: [57]
     service:
       - [academic, weekday, 5, 7.5, 20]
       - [academic, weekday, 7.5, 20, 10]
@@ -86,26 +86,41 @@ routes:
   - id: green
     name: Green Line
     color: "#2e8b57"
-    stops: ["Madison Ave @ Preston Ave", "Madison Ave @ Grady Ave", "Grady Ave @ 14th St", "138", "Emmet St @ Snyder Tennis Courts", "Emmet St @ Central Grounds Garage", "Emmet St @ Ridley Hall", "Whitehead Rd @ Chemistry Drive", "Whitehead Rd @ Scott Stadium", "Alderman Rd @ Gooch/Dillard (Southbound)", "Stadium Rd @ Runk Dining Hall", "Hereford Dr @ Johnson House (Northbound)"]
+    transloc: [66]
     service:
-      - [academic, weekday, 7.5, 22, 20]
-      - [academic, weekend, 7.5, 22, 30]
+      - [academic, weekday, 7.5, 18, 20]
       - [exam, any, 7.5, 18, 20]
-      - [recess, weekday, 7.5, 20, 20]
+      - [recess, weekday, 7.5, 18, 20]
+  - id: green-loop
+    name: Green Loop
+    color: "#2e8b57"
+    transloc: [54]
+    service:
+      - [academic, weekday, 18, 22, 20]
+      - [academic, weekend, 7.5, 22, 30]
+      - [recess, weekday, 18, 20, 20]
   - id: orange
     name: Orange Line
     color: "#e57200"
-    stops: ["Madison Ave @ Preston Ave", "Madison Ave @ Grady Ave", "14th Street @ Virginia Ave", "14th Street @ Wertland St (Southbound)", "JPA at the UVA Hospital", "JPA at Pinn Hall", "Jefferson Park Ave @ Brandon Ave", "Jefferson Park Ave @ Cabell Hall", "Jefferson Park Ave @ Woodrow St", "Jefferson Park Ave @ Kent Terrace", "Jefferson Park Ave @ Shamrock Rd (Southbound)", "Jefferson Park Ave @ Observatory Ave", "Jefferson Park Ave @ Maury Ave", "Maury Ave @ Clark Ct", "Stadium Rd @ Alderman Rd", "Whitehead Rd @ Scott Stadium", "Whitehead Rd @ Chemistry Drive"]
+    transloc: [53]
     service:
       - [academic, weekday, 7.5, 18, 10]
+      - [exam, any, 7.5, 18, 20]
+      - [recess, weekday, 7.5, 18, 20]
+  # UVA's page calls evening and weekend service the Orange Line, but its tracker runs the Loop then.
+  - id: orange-loop
+    name: Orange Loop
+    color: "#e57200"
+    transloc: [55]
+    service:
       - [academic, weekday, 18, 22, 20]
       - [academic, weekend, 7.5, 22, 30]
-      - [exam, any, 7.5, 22, 20]
-      - [recess, weekday, 7.5, 20, 20]
+      - [exam, any, 18, 22, 20]
+      - [recess, weekday, 18, 20, 20]
   - id: silver
     name: Silver Line
     color: "#7d8a99"
-    stops: ["Whitehead Rd @ Scott Stadium", "Whitehead Rd @ Chemistry Drive", "Alderman Rd @ O-Hill Dining Hall", "Alderman Rd @ Facilities Management", "Alderman Rd @ Ivy Rd", "Massie Rd @ JPJ West Lot", "Massie Rd @ JPJ South Lot", "Massie Rd @ John Paul Jones Arena", "Emmet/Ivy Garage", "Emmet St @ Alumni Hall", "Emmet St @ Central Grounds Garage"]
+    transloc: [81]
     service:
       - [academic, weekday, 6.5, 20, 15]
       - [exam, weekday, 7.5, 20, 15]
@@ -114,7 +129,7 @@ routes:
     name: Purple Line
     color: "#7a4fa3"
     headway_estimated: true
-    stops: ["Whitehead Rd @ Scott Stadium", "Stadium Rd @ Stadium Garage", "Jefferson Park Ave @ Maury Ave", "Jefferson Park Ave @ Cabell Hall", "JPA at Pinn Hall", "JPA at the UVA Hospital"]
+    transloc: [73, 72, 74]
     service:
       - [academic, weekday, 5, 20, 15]
       - [exam, weekday, 5, 20, 15]
@@ -122,7 +137,7 @@ routes:
   - id: night
     name: Night Pilot
     color: "#34508c"
-    stops: ["138", "UTS Stop", "McCormick Rd @ Lile-Maupin House", "McCormick Rd @ Kellogg House", "Alderman Rd @ O-Hill Dining Hall", "Stadium Rd @ Runk Dining Hall", "Stadium Rd @ Alderman Rd", "Jefferson Park Ave @ Maury Ave", "Jefferson Park Ave @ Kent Terrace", "Jefferson Park Ave @ Cabell Hall", "Jefferson Park Ave @ Brandon Ave"]
+    transloc: [59]
     service:
       - [academic, any, 22, 26, 20]
       - [exam, any, 22, 26, 20]

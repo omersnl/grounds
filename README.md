@@ -47,6 +47,7 @@ Overture Maps ─► pipeline/ ─► campus.json ─► backend/ (FastAPI) ─�
 | `backend/grounds/campus.py` | Path and road networks, shortest paths |
 | `backend/grounds/baseline.py` | An ordinary day: occupancy, trips, buses |
 | `backend/grounds/simulate.py` | Events: parking, walking, shuttles, traffic, fixes |
+| `backend/grounds/live.py` | Live bus positions, the one observed layer |
 | `backend/grounds/places.py` | Study spots, venue ranking, knowledge graph |
 | `backend/grounds/agent/` | Claude tool loop and the rule-based fallback |
 | `backend/tests/` | Model sanity checks, API tests, question evaluation set |
@@ -56,11 +57,11 @@ Overture Maps ─► pipeline/ ─► campus.json ─► backend/ (FastAPI) ─�
 | Real | Estimated |
 |---|---|
 | Buildings, paths, roads, stops, lots ([Overture Maps](https://overturemaps.org), includes OpenStreetMap) | How full buildings are |
-| Bus frequency ([UVA Transit](https://parking.virginia.edu/transitroutes)), except the Purple Line | Exact bus paths and stop order |
+| Bus paths, stops and running times ([UVA's bus tracker](https://uva.transloc.com)), and frequency ([UVA Transit](https://parking.virginia.edu/transitroutes)) | Purple Line frequency |
 | Scott Stadium, Shannon Library and Emmet/Ivy Garage capacity | Every other capacity, from mapped area |
 | Game-day lots and shuttle routes ([Virginia Athletics](https://virginiasports.com/football-gameday-parking)) | Shuttle fleet size, how people travel, where cars come from |
 
-One outside check so far: the model puts about 37,000 people on Grounds on a weekday morning, and [UVA's 2019 transport plan](https://officearchitect.virginia.edu/sites/officearchitect/files/2021-01/UVATPPlan2019.pdf) counts about 38,300. Crowd and traffic forecasts have not been compared with a real game.
+One outside check so far: the model puts about 37,000 people on Grounds on a weekday morning, and [UVA's 2019 transport plan](https://officearchitect.virginia.edu/sites/officearchitect/files/2021-01/UVATPPlan2019.pdf) counts about 38,300. Bus ridership is tuned to match the 10,100 riders a day [UVA counted in 2024](https://staffsenate.virginia.edu/sites/g/files/jsddwu1001/files/2024-10/P&T%20101%20OCT%202024.pdf), so that match is not evidence the model is right. Crowd and traffic forecasts have not been compared with a real game.
 
 ## Tests
 
@@ -82,7 +83,9 @@ Measured on a 4-core machine with one API process: a new event scenario takes ab
 
 ```bash
 pip install -e "./backend[pipeline]"
-python pipeline/fetch_overture.py && python pipeline/build_campus.py
+python pipeline/fetch_overture.py && python pipeline/fetch_buses.py && python pipeline/build_campus.py
 ```
+
+The saved bus routes are from December 28, 2026, when the Silver, Green and Gold Lines were on detour. Fetch them again when the detours end.
 
 Map data © Overture Maps Foundation and OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/).

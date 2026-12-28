@@ -3,7 +3,8 @@ export type Building = {
   capacity_basis: "published" | "estimated"; capacity_source: string | null; aliases: string[]; floors: number; bookable: boolean;
 };
 export type Stop = { id: string; name: string; lon: number; lat: number };
-export type Route = { id: string; name: string; color: string; stops: string[]; edges: number[] };
+export type Route = { id: string; name: string; color: string; stops: string[]; path: number[]; service: [string, string, number, number, number][] };
+export type LiveBus = { id: number; route: string | null; lon: number; lat: number; mph: number; seconds_old: number };
 export type Lot = { id: string; name: string; lon: number; lat: number; spaces: number; basis: string; gameday: string };
 export type Campus = {
   source: string; buildings: Building[]; stops: Stop[]; routes: Route[]; parking: Lot[];

@@ -1,4 +1,4 @@
-import type { Scenario } from "./types";
+import type { Route, Scenario } from "./types";
 
 export type XY = [number, number];
 /** Undo the pipeline's delta encoding. */
@@ -47,4 +47,9 @@ export const QUESTIONS = [
   "What would happen if Alderman Library closed during finals week?",
   "Find the best location for a Turkish Student Association event expecting 150 people.",
 ];
+/** Is this line on the road at this time of this kind of day? */
+export function runs(r: Route, s: Scenario, minute: number): boolean {
+  const week = s.weekend ? "weekend" : "weekday", h = minute / 60;
+  return !s.suspended_routes.includes(r.id) && r.service.some(([day, w, from, to]) => day === s.day_type && (w === "any" || w === week) && h >= from && h < to);
+}
 export const sameScenario = (a: Scenario, b: Scenario) => JSON.stringify({ ...a, title: "" }) === JSON.stringify({ ...b, title: "" });

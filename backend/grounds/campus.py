@@ -127,19 +127,16 @@ class Campus:
         return self.walk.tree([self.walk_node(s) for s in self.stops])[0][:, self.zone_nodes]
 
     @cached_property
-    def route_shapes(self) -> dict[str, dict]:
-        """Bus paths along real roads between consecutive stops, with cumulative minutes."""
-        shapes = {}
+    def ride_minutes(self) -> dict[str, np.ndarray]:
+        """Minutes on board between any two stops of a route. Every UVA line is a one-way loop."""
+        out = {}
         for r in self.routes:
-            nodes = [self.drive_node(self.stop[s]) for s in r["stops"]]
-            edges, minutes = [], [0.0]
-            for u, v in zip(nodes, nodes[1:]):
-                dist, pred = self.drive.tree(u)
-                hop = path_to_source(pred, v)[::-1]
-                edges += [int(e) for e in self.drive.edges_between(hop[:-1], hop[1:])] if len(hop) > 1 else []
-                minutes.append(minutes[-1] + float(dist[v]) * 1.3 + 0.5)   # slower than a car, plus dwell
-            shapes[r["id"]] = {"edges": edges, "minutes": np.array(minutes)}
-        return shapes
+            leg = np.array(r["seconds"]) / 60
+            at = np.r_[0, np.cumsum(leg)[:-1]]
+            ride = (at[None, :] - at[:, None]) % leg.sum()
+            np.fill_diagonal(ride, np.inf)                 # nobody rides all the way round
+            out[r["id"]] = ride
+        return out
 
     def walk_minutes(self, a: dict, b: dict) -> float:
         return float(self.walk.tree(self.walk_node(a))[0][self.walk_node(b)])

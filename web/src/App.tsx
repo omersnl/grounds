@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DEMO, ask, getAdvice, loadBase, loadCampus, loadNetwork, openScenario, runScenario } from "./api";
+import { DEMO, ask, getAdvice, loadBase, loadBuses, loadCampus, loadNetwork, openScenario, runScenario } from "./api";
 import CampusMap, { type Layers, type Target } from "./CampusMap";
 import Editor from "./Editor";
 import Inspector from "./Inspector";
 import Results from "./Results";
 import Timeline from "./Timeline";
-import type { Advice, Base, Campus, Place, Result, Scenario } from "./types";
+import type { Advice, Base, Campus, LiveBus, Place, Result, Scenario } from "./types";
 import { PLAIN, PRESETS, QUESTIONS, sameScenario } from "./util";
 
-const LAYERS: [keyof Layers, string][] = [["buildings", "Building fullness"], ["walking", "People walking"], ["traffic", "Traffic"], ["parking", "Parking"], ["buses", "Bus lines"]];
+const LAYERS: [keyof Layers, string][] = [["buildings", "Building fullness"], ["walking", "People walking"], ["traffic", "Traffic"], ["parking", "Parking"], ["buses", "Bus lines"],
+  // The recorded preview has no server to ask.
+  ...(DEMO ? [] : [["live", "Buses right now"] as [keyof Layers, string]])];
 
 export default function App() {
   const [data, setData] = useState<{ campus: Campus; base: Base; network: number[][] } | null>(null);
@@ -24,7 +26,8 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
   const [editing, setEditing] = useState(false);
-  const [layers, setLayers] = useState<Layers>({ buildings: true, walking: true, traffic: false, buses: false, parking: false });
+  const [layers, setLayers] = useState<Layers>({ buildings: true, walking: true, traffic: false, buses: false, parking: false, live: false });
+  const [liveBuses, setLiveBuses] = useState<LiveBus[] | null>([]);      // null when the tracker is down
   const turn = useRef(0);                                  // ignore answers to questions we've moved on from
 
   const fly = useCallback((p: { lon: number; lat: number }, zoom?: number) => setTarget({ lon: p.lon, lat: p.lat, zoom, at: Date.now() }), []);
@@ -108,6 +111,15 @@ export default function App() {
     return () => cancelAnimationFrame(id);
   }, [playing]);
 
+  useEffect(() => {
+    if (!layers.live) return;
+    let on = true;
+    const poll = () => { if (!document.hidden) loadBuses().then((b) => on && setLiveBuses(b), () => on && setLiveBuses(null)); };
+    poll();
+    const id = setInterval(poll, 10_000);
+    return () => { on = false; clearInterval(id); };
+  }, [layers.live]);
+
   // On a phone the results sit below the fold, so bring them up when they change.
   const first = useRef(true);
   useEffect(() => {
@@ -122,7 +134,7 @@ export default function App() {
   return (
     <div className="app">
       <div className="map" aria-label="3D map of the University of Virginia">
-        <CampusMap {...data} result={result} minute={minute} layers={layers} selected={selected} target={target} places={places} hotspots={result.hotspots} onPick={setSelected} />
+        <CampusMap {...data} result={result} minute={minute} layers={layers} selected={selected} target={target} places={places} hotspots={result.hotspots} liveBuses={liveBuses ?? []} onPick={setSelected} />
       </div>
       <aside className="panel">
         <header>
@@ -155,7 +167,8 @@ export default function App() {
         </footer>
       </aside>
       <div className="layers" role="group" aria-label="Map layers">
-        {LAYERS.map(([k, label]) => <label key={k}><input type="checkbox" checked={layers[k]} disabled={k === "traffic" && !result.road_load} onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} />{label}{k !== "buses" && <i className={`key ${k}`} title="Paler is less, stronger is more" />}</label>)}
+        {LAYERS.map(([k, label]) => <label key={k}><input type="checkbox" checked={layers[k]} disabled={k === "traffic" && !result.road_load} onChange={(e) => setLayers({ ...layers, [k]: e.target.checked })} />{label}{k !== "buses" && k !== "live" && <i className={`key ${k}`} title="Paler is less, stronger is more" />}</label>)}
+        {layers.live && <p role="status">{liveBuses ? `${liveBuses.length} buses, live from UVA's bus tracker. They stay at the present moment while the rest of the map is a forecast.` : "UVA's bus tracker isn't answering right now."}</p>}
       </div>
       {building && <Inspector building={building} index={data.campus.buildings.indexOf(building)} result={result} minute={minute} onClose={() => setSelected(null)}
         onGo={(n) => { if (n.lon && n.lat) fly({ lon: n.lon, lat: n.lat }, 16.5); if (n.type === "Building") setSelected(n.id); }} />}

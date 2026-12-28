@@ -1,4 +1,4 @@
-import type { Advice, Answer, Base, Campus, GraphNode, Result, Scenario } from "./types";
+import type { Advice, Answer, Base, Campus, GraphNode, LiveBus, Result, Scenario } from "./types";
 
 /** The preview build has no server. It replays responses recorded from the real one. */
 export const DEMO = import.meta.env.VITE_DEMO === "1";
@@ -31,6 +31,8 @@ const NOT_RECORDED = "This preview only replays recorded runs. Start the full ap
 export const loadCampus = () => send<Campus>(DEMO ? "./demo/campus.json" : "/api/campus");
 export const loadBase = () => send<Base>("./basemap.json");
 export const loadNetwork = () => send<number[][]>("./network.json");
+
+export const loadBuses = () => send<{ buses: LiveBus[] }>("/api/buses").then((r) => r.buses);
 
 export async function runScenario(s: Scenario): Promise<Result> {
   // Results are cached by content, so put this visitor's own title back on.

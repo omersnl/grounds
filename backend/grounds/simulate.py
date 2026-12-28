@@ -629,6 +629,7 @@ def recommend(s: Scenario, result: dict) -> list[dict]:
 
 def assumptions(s: Scenario) -> list[str]:
     out = ["Building occupancy is estimated from floor area and typical daily rhythms. UVA does not publish live counts."]
+    out.append("Bus riders on an ordinary weekday are tuned to the 10,100 a day UVA counted in 2024.")
     if s.event:
         p = PROFILES["small" if s.event.attendees < 2500 else "stadium" if s.event.attendees > 18_000 else "arena"]
         out += [f"{round(p.on_foot * 100)}% of attendees start within walking distance, {round(p.dropped * 100)}% are dropped off, the rest drive at {p.party} people per car, before any weather effect.",
@@ -639,5 +640,5 @@ def assumptions(s: Scenario) -> list[str]:
     if s.weather.kind != "clear":
         w = WEATHER[s.weather.kind]
         out.append(f"{s.weather.kind.title()} cuts walking speed by {round((1 - w['walk']) * 100)}%, usable path width by {round((1 - w['width']) * 100)}% and road capacity by {round((1 - w['road']) * 100)}%.")
-    out.append("Bus stop order is reconstructed from UVA's route descriptions. Service frequency is published, except on the Purple Line.")
+    out.append("Bus paths, stops and running times are from UVA's bus tracker in December 2026, when some lines were on detour. Service frequency is published, except on the Purple Line.")
     return out

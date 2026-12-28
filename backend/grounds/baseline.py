@@ -25,6 +25,11 @@ from .scenario import Scenario
 HOURS = 26                       # 0..25, so nights run to 2 AM
 BUS_SEATS = 60                   # seated plus standing on a 40 foot transit bus
 
+# How many minutes of walking people would rather do than bother with a bus. Set so an
+# ordinary weekday matches the riders UVA counts: 6,700 a day on academic lines and 3,400
+# on health system lines (Parking & Transportation, October 2024).
+BUS_HASSLE = {"academic": 15.2, "health": 4.5}
+
 
 def curve(points: dict[int, float]) -> np.ndarray:
     return np.interp(np.arange(HOURS), list(points), list(points.values()))
@@ -166,7 +171,7 @@ def _day(body: str) -> Day:
     choice = bus_choice(campus, s, minutes)
     n = len(campus.buildings)
     walkers = np.zeros((n, n, HOURS), dtype=np.float32)
-    load = {r["id"]: np.zeros((2, len(r["stops"]) + 1, HOURS)) for r in campus.routes}
+    load = {r["id"]: np.zeros((len(r["stops"]), HOURS)) for r in campus.routes}
     riders = {r["id"]: np.zeros(HOURS) for r in campus.routes}
     for h in range(HOURS):
         trips = (leaving[:, h] / reach[:, h])[:, None] * pull * arriving[:, h][None, :]
@@ -177,18 +182,17 @@ def _day(body: str) -> Day:
 
     flow = load_walkers(campus, pred, dist, walkers)
     gaps = headways(campus, s)
-    return Day(occ, flow, {r: v.cumsum(1).max((0, 1)) for r, v in load.items()},
+    return Day(occ, flow, {r: v.cumsum(0).max(0) for r, v in load.items()},
                {r: 60 / g * BUS_SEATS for r, g in gaps.items()}, riders, unplaced)
 
 
 def add_riders(load, riders, people, board, alight, h) -> None:
     i, j = np.nonzero(people > 1e-3)
     p, b, a = people[i, j], board[i, j], alight[i, j]
-    way = (a < b).astype(int)
-    k = load.shape[1] - 1
-    # Count stops in travel order for each direction so a running sum gives people on board.
-    np.add.at(load, (way, np.where(way, k - 1 - b, b), h), p)
-    np.add.at(load, (way, np.where(way, k - 1 - a, a), h), -p)
+    # +1 where people get on and -1 where they get off, so a running sum gives people on board.
+    np.add.at(load, (b, h), p)
+    np.add.at(load, (a, h), -p)
+    load[0, h] += p[a < b].sum()                    # still on board as the loop starts over
     riders[h] += p.sum()
 
 
@@ -200,8 +204,7 @@ def bus_choice(campus: Campus, s: Scenario, walk_minutes: np.ndarray, to_stop=No
     gaps, options = headways(campus, s), {}
     for r in campus.routes:
         k = [stop_index[x] for x in r["stops"]]
-        along = campus.route_shapes[r["id"]]["minutes"]
-        ride = np.abs(along[:, None] - along[None, :])
+        ride = campus.ride_minutes[r["id"]]
         a, b = to_stop[k], from_stop[k]                         # stops x origins, stops x destinations
         tail = ride[:, :, None] + b[None, :, :]                 # board x alight x destination
         alight = tail.argmin(1)
@@ -220,7 +223,8 @@ def bus_choice(campus: Campus, s: Scenario, walk_minutes: np.ndarray, to_stop=No
             gap = gaps[rid][h]
             if np.isinf(gap):
                 continue
-            e = np.exp(-(door / bus_factor[h] + min(gap / 2, 8) + 3) / 5) * (board != out)
+            hassle = BUS_HASSLE["health" if rid == "purple" else "academic"]
+            e = np.exp(-(door / bus_factor[h] + min(gap / 2, 8) + hassle) / 5) * (board != out)
             picks[rid] = (e, board, out)
             total = total + e
         total = np.maximum(total, 1e-30)

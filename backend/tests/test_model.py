@@ -78,3 +78,23 @@ def test_measures_do_what_they_say(game, game_result):
     assert run("open_lots")["overflow_cars"] < now["overflow_cars"]
     assert run("stagger_exit")["crowding"] < now["crowding"]
     assert run("open_streets")["crowding"] < now["crowding"]
+
+
+def test_bus_loops_only_go_forwards(campus):
+    # On the Gold Line, North Grounds is a short hop from JPJ but the way back goes round the loop.
+    route, ride = campus.route["gold"], campus.ride_minutes["gold"]
+    a, b = 0, 5
+    assert ride[a, b] < 15
+    assert ride[a, b] + ride[b, a] == pytest.approx(sum(route["seconds"]) / 60)
+
+
+def test_buses_never_carry_negative_riders(campus):
+    for load in ordinary_day(campus, Scenario()).bus_load.values():
+        assert (load >= -1e-6).all()
+
+
+def test_weekday_bus_riders_match_uvas_count(campus):
+    # Tuned to these, so this guards against drift rather than proving the model right.
+    riders = {k: v.sum() for k, v in ordinary_day(campus, Scenario()).bus_riders.items()}
+    assert riders["purple"] == pytest.approx(3_400, rel=.05)
+    assert sum(riders.values()) == pytest.approx(10_100, rel=.05)
