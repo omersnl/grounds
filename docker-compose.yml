@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      DATABASE_URL: postgresql://grounds:grounds@db/grounds
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on:
+      db: { condition: service_healthy }
+  db:
+    image: postgres:16
+    environment: { POSTGRES_USER: grounds, POSTGRES_PASSWORD: grounds, POSTGRES_DB: grounds }
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U grounds"], interval: 3s, retries: 20 }
+volumes:
+  pgdata:

@@ -1,0 +1,136 @@
+# Facts and judgements added by hand on top of the Overture map data.
+# Anything with a `source` is published. Anything without one is an estimate and
+# the app labels it that way.
+
+published_capacity:
+  Scott Stadium: {value: 61500, source: "https://en.wikipedia.org/wiki/Scott_Stadium"}
+  Shannon Library: {value: 1400, source: "https://library.virginia.edu/news/2024/beyond-shannon-get-know-uvas-6-library-locations"}
+
+published_spaces:
+  Emmet / Ivy Parking Garage: {value: 1200, source: "https://parking.virginia.edu/node/881"}
+
+aliases:
+  Shannon Library: [Alderman Library, Alderman, Main Library, Edgar Shannon Library]
+  Scott Stadium: [football stadium, the stadium]
+  John Paul Jones Arena: [JPJ, JPJ Arena, basketball arena]
+  Aquatic and Fitness Center: [AFC]
+  North Grounds Recreation Center: [NGRC, North Grounds Rec]
+  James C Slaughter Recreation Center: [Slaughter Rec, SRC]
+  Memorial Gymnasium: [Mem Gym]
+  Observatory Hill Dining: [O-Hill, OHill, Observatory Hill]
+  Benjamin Franklin Dewees Runk Dining Hall: [Runk]
+  Clemons Library: [Clem, Clemons]
+  Clark Hall: [Brown Science and Engineering Library, Brown Library]
+  Newcomb Hall: [Newcomb]
+  University of Virginia Hospital: [UVA Hospital, the hospital]
+  Student Activities Building: [SAB]
+  Emmet / Ivy Parking Garage: [EIG]
+
+# Building kinds decide the daily occupancy curve. Names must match Overture.
+kinds:
+  stadium: [Scott Stadium]
+  arena: [John Paul Jones Arena]
+  library: [Shannon Library, Clemons Library, Harrison Institute and Small Special Collections Library, Claude Moore Health Sciences Library, Darden Library, Clark Hall]
+  dining: [Observatory Hill Dining, Benjamin Franklin Dewees Runk Dining Hall, Newcomb Hall]
+  gym: [Aquatic and Fitness Center, North Grounds Recreation Center, James C Slaughter Recreation Center, Memorial Gymnasium]
+  hospital: [University of Virginia Hospital, Primary Care Center, West Complex, "West Complex: Outpatient Clinics", Emily Couric Clinical Cancer Center, Battle Building, Outpatient Surgery Center, Barringer Wing, UVA Health Orthopedic Center]
+  venue: [Old Cabell Hall, Alumni Hall - University of Virginia, Student Activities Building, Contemplative Commons, The Forum Hotel, C Ray Smith Alumni Hall, Drama Building and Theatre, Rotunda, Virginia Guesthouse, McIntire Amphitheatre]
+  residence: [Bonnycastle House, Dabney House, Echols House, Emmet House, Hancock House, Humphreys House, Kent House, Lefevre House, Lile - Maupin House, Page House, Tuttle-Dunnington House, Watson - Webb House, Kellogg House, Balz - Dobie House, Shannon House, Gibbons House, Fitzhugh House, Metcalf House, Hoxton House, Cauthen House, Courtenay House, Dunglison House, Gooch Houses, Dillard Houses, Johnson House, Malone House, Norris House, Weedon House, Whyburn House, Vaughan House, Lewis House, Woody House, Bice House, Bond House, Hench Student Residence, Mitchell Student Residence, Younger Student Residence, William A Lambeth House, Davis Portal, Gildersleeve Portal, Harrison Portal, Holmes Portal, Long Portal, Mallet Portal, McGuffey Portal, Peters Portal, Rogers Portal, Smith Portal, Tucker Portal, Venable Portal, Darden Graduate Housing A, Darden Graduate Housing B, Ivy Corridor Housing, Russian House, La Maison Francaise - French House, Casa Bolivar - Spanish House]
+  office: [Madison Hall - President's Office, Carruthers Hall, Parking & Transportation, Leake Building, Army Judge Advocate General School, McKim Hall (School of Medicine Administration), Booker House, Office of African American]
+
+# Floors where the map is missing them or only sees the uphill side.
+floors: {Clemons Library: 5, Clark Hall: 3}
+
+# Rooms an organisation could plausibly book. Sizes are rough estimates to be
+# replaced once someone checks the Events Planning room list.
+bookable:
+  Newcomb Hall: {capacity: 500, note: "Newcomb Ballroom and meeting rooms"}
+  Student Activities Building: {capacity: 300, note: "Large open hall by the stadium"}
+  Alumni Hall - University of Virginia: {capacity: 250, note: "Ballroom"}
+  Contemplative Commons: {capacity: 150, note: "Open commons beside the Dell"}
+  Old Cabell Hall: {capacity: 800, note: "Auditorium, fixed seating"}
+  Clark Hall: {capacity: 220, note: "Lecture rooms"}
+  Ern Commons: {capacity: 200, note: "Multipurpose room in first-year housing"}
+  South Lawn Commons Building: {capacity: 120, note: "Glass commons"}
+  Rotunda: {capacity: 120, note: "Dome Room, restricted booking"}
+  Lambeth Commons: {capacity: 100, note: "Residence commons"}
+  John Paul Jones Arena: {capacity: 14000, note: "Arena, commercial rental"}
+
+study_spots:
+  Shannon Library: {quiet: 0.8, note: "Large reading rooms, quieter on the upper floors"}
+  Clemons Library: {quiet: 0.35, note: "Social on the upper floors, quieter further down"}
+  Clark Hall: {quiet: 0.7, note: "Brown Science and Engineering Library"}
+  Claude Moore Health Sciences Library: {quiet: 0.8, note: "Health sciences library"}
+  Fayerweather Hall: {quiet: 0.85, note: "Next door to the Fiske Kimball Fine Arts Library"}
+  Newcomb Hall: {quiet: 0.2, note: "Busy, food inside"}
+  Rice Hall: {quiet: 0.5, note: "Open seating, engineering"}
+  Contemplative Commons: {quiet: 0.75, note: "Calm, by the pond"}
+  Darden Library: {quiet: 0.8, note: "Business school, North Grounds"}
+
+# Service levels: https://parking.virginia.edu/transitroutes (read 2026-12-26).
+# Stop ORDER is reconstructed from UVA's published route descriptions, matched to
+# mapped stops. The page only publishes the exact path as an image.
+# service rows: [day_type, weekday|weekend, from_hour, to_hour, headway_minutes]
+routes:
+  - id: gold
+    name: Gold Line
+    color: "#c99700"
+    stops: ["Hereford Dr @ Johnson House (Northbound)", "Hereford Dr @ Runk Dining Hall", "Stadium Rd @ Runk Dining Hall", "Stadium Rd @ Alderman Rd", "Whitehead Rd @ Scott Stadium", "Whitehead Rd @ Chemistry Drive", "Emmet St @ Ridley Hall", "Emmet St @ Central Grounds Garage", "Emmet St @ Alumni Hall", "Emmet St @ Rothery Rd (Northbound)", "Emmet St @ Goodwin Bridge (Northbound)", "Massie Rd @ JPJ East Lot", "Massie Rd @ John Paul Jones Arena", "Arlington Blvd @ Millmont St"]
+    service:
+      - [academic, weekday, 5, 7.5, 20]
+      - [academic, weekday, 7.5, 20, 10]
+      - [academic, weekday, 20, 22, 15]
+      - [academic, weekend, 7.5, 22, 20]
+      - [exam, any, 7.5, 22, 20]
+      - [recess, weekday, 5, 20, 20]
+  - id: green
+    name: Green Line
+    color: "#2e8b57"
+    stops: ["Madison Ave @ Preston Ave", "Madison Ave @ Grady Ave", "Grady Ave @ 14th St", "138", "Emmet St @ Snyder Tennis Courts", "Emmet St @ Central Grounds Garage", "Emmet St @ Ridley Hall", "Whitehead Rd @ Chemistry Drive", "Whitehead Rd @ Scott Stadium", "Alderman Rd @ Gooch/Dillard (Southbound)", "Stadium Rd @ Runk Dining Hall", "Hereford Dr @ Johnson House (Northbound)"]
+    service:
+      - [academic, weekday, 7.5, 22, 20]
+      - [academic, weekend, 7.5, 22, 30]
+      - [exam, any, 7.5, 18, 20]
+      - [recess, weekday, 7.5, 20, 20]
+  - id: orange
+    name: Orange Line
+    color: "#e57200"
+    stops: ["Madison Ave @ Preston Ave", "Madison Ave @ Grady Ave", "14th Street @ Virginia Ave", "14th Street @ Wertland St (Southbound)", "JPA at the UVA Hospital", "JPA at Pinn Hall", "Jefferson Park Ave @ Brandon Ave", "Jefferson Park Ave @ Cabell Hall", "Jefferson Park Ave @ Woodrow St", "Jefferson Park Ave @ Kent Terrace", "Jefferson Park Ave @ Shamrock Rd (Southbound)", "Jefferson Park Ave @ Observatory Ave", "Jefferson Park Ave @ Maury Ave", "Maury Ave @ Clark Ct", "Stadium Rd @ Alderman Rd", "Whitehead Rd @ Scott Stadium", "Whitehead Rd @ Chemistry Drive"]
+    service:
+      - [academic, weekday, 7.5, 18, 10]
+      - [academic, weekday, 18, 22, 20]
+      - [academic, weekend, 7.5, 22, 30]
+      - [exam, any, 7.5, 22, 20]
+      - [recess, weekday, 7.5, 20, 20]
+  - id: silver
+    name: Silver Line
+    color: "#7d8a99"
+    stops: ["Whitehead Rd @ Scott Stadium", "Whitehead Rd @ Chemistry Drive", "Alderman Rd @ O-Hill Dining Hall", "Alderman Rd @ Facilities Management", "Alderman Rd @ Ivy Rd", "Massie Rd @ JPJ West Lot", "Massie Rd @ JPJ South Lot", "Massie Rd @ John Paul Jones Arena", "Emmet/Ivy Garage", "Emmet St @ Alumni Hall", "Emmet St @ Central Grounds Garage"]
+    service:
+      - [academic, weekday, 6.5, 20, 15]
+      - [exam, weekday, 7.5, 20, 15]
+      - [recess, weekday, 6.5, 20, 15]
+  - id: purple
+    name: Purple Line
+    color: "#7a4fa3"
+    headway_estimated: true
+    stops: ["Whitehead Rd @ Scott Stadium", "Stadium Rd @ Stadium Garage", "Jefferson Park Ave @ Maury Ave", "Jefferson Park Ave @ Cabell Hall", "JPA at Pinn Hall", "JPA at the UVA Hospital"]
+    service:
+      - [academic, weekday, 5, 20, 15]
+      - [exam, weekday, 5, 20, 15]
+      - [recess, weekday, 5, 20, 15]
+  - id: night
+    name: Night Pilot
+    color: "#34508c"
+    stops: ["138", "UTS Stop", "McCormick Rd @ Lile-Maupin House", "McCormick Rd @ Kellogg House", "Alderman Rd @ O-Hill Dining Hall", "Stadium Rd @ Runk Dining Hall", "Stadium Rd @ Alderman Rd", "Jefferson Park Ave @ Maury Ave", "Jefferson Park Ave @ Kent Terrace", "Jefferson Park Ave @ Cabell Hall", "Jefferson Park Ave @ Brandon Ave"]
+    service:
+      - [academic, any, 22, 26, 20]
+      - [exam, any, 22, 26, 20]
+
+# Where cars enter the modelled area, and the assumed share arriving each way.
+gateways:
+  - {id: north, name: "US 29 and Emmet St (north)", lon: -78.5015, lat: 38.0545, share: 0.32}
+  - {id: west, name: "Ivy Rd (west)", lon: -78.5290, lat: 38.0450, share: 0.14}
+  - {id: southwest, name: "Fontaine Ave and I-64 (southwest)", lon: -78.5280, lat: 38.0245, share: 0.26}
+  - {id: south, name: "5th St and Cherry Ave (south)", lon: -78.4930, lat: 38.0285, share: 0.14}
+  - {id: east, name: "West Main St and downtown (east)", lon: -78.4900, lat: 38.0312, share: 0.14}
