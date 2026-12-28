@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
   "anthropic>=2.25,<3",
   "fastapi>=0.115",
+  "httpx>=0.27",
   "networkx>=3.4",
   "numpy>=2",
   "psycopg[binary,pool]>=3.2",
@@ -16,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8"]
 pipeline = ["pyarrow>=18", "shapely>=2.1", "pyyaml>=6"]
 
 [build-system]

@@ -85,7 +85,7 @@ def knowledge_graph() -> nx.MultiDiGraph:
         g.add_node("stop:" + x["id"], type="Stop", name=x["name"], lon=x["lon"], lat=x["lat"])
     for r in campus.routes:
         g.add_node("route:" + r["id"], type="Route", name=r["name"])
-        for x in r["stops"]:
+        for x in dict.fromkeys(r["stops"]):
             g.add_edge("stop:" + x, "route:" + r["id"], rel="served by")
     for l in campus.parking:
         g.add_node("lot:" + l["id"], type="Parking", name=l["name"], lon=l["lon"], lat=l["lat"], spaces=l["spaces"])

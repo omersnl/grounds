@@ -294,16 +294,10 @@ def main() -> None:
         lot["name"] = label if taken[label] == 1 else f"{label} {taken[label]}"
         lot["id"] = slug(lot["name"])
 
-    stops, by_name = [], {}
-    wanted = {s for r in CURATED["routes"] for s in r["stops"]}
-    for row in infra:
-        if row["class"] == "bus_stop" and row["name"] in wanted and row["name"] not in by_name:
-            c = row["geom"].centroid
-            nice = {"138": "University Ave @ Rugby Rd", "UTS Stop": "McCormick Rd @ Newcomb Rd"}.get(row["name"], row["name"])
-            by_name[row["name"]] = slug(nice)
-            stops.append({"id": slug(nice), "name": nice, "lon": r5(c.x), "lat": r5(c.y)})
-    assert wanted == set(by_name), wanted - set(by_name)
-    routes = [{**r, "stops": [by_name[s] for s in r["stops"]]} for r in CURATED["routes"]]
+    buses = json.loads((ROOT / "data/curated/buses.json").read_text())
+    stops = [{"id": slug(s["id"]), "name": s["name"], "lon": s["lon"], "lat": s["lat"]} for s in buses["stops"].values()]
+    routes = [{**r, "stops": [slug(buses["stops"][str(n)]["id"]) for n in b["stops"]], "seconds": b["seconds"], "path": pack(b["path"])}
+              for r in CURATED["routes"] for b in [buses["routes"][r["id"]]]]
 
     food = {"restaurant", "casual_eatery", "coffee_shop", "cafe", "fast_food_restaurant"}
     eats, seen = [], set()

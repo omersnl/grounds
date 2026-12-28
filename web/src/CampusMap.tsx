@@ -3,10 +3,10 @@ import { TripsLayer } from "@deck.gl/geo-layers";
 import { PathLayer, ScatterplotLayer, SolidPolygonLayer, TextLayer } from "@deck.gl/layers";
 import DeckGL from "@deck.gl/react";
 import { useEffect, useMemo, useState } from "react";
-import type { Base, Building, Campus, Hotspot, Place, Result } from "./types";
-import { clock, daylight, hex, mix, ramp, unpack, type RGB, type XY } from "./util";
+import type { Base, Building, Campus, Hotspot, LiveBus, Place, Result } from "./types";
+import { clock, daylight, hex, mix, ramp, runs, unpack, type RGB, type XY } from "./util";
 
-export type Layers = { buildings: boolean; walking: boolean; traffic: boolean; buses: boolean; parking: boolean };
+export type Layers = { buildings: boolean; walking: boolean; traffic: boolean; buses: boolean; parking: boolean; live: boolean };
 export type Target = { lon: number; lat: number; zoom?: number; at: number };
 
 const MATTE = { ambient: 0.62, diffuse: 0.5, shininess: 1, specularColor: [0, 0, 0] as RGB };
@@ -26,10 +26,10 @@ const CARS = { day: ["#d3b4dd", "#9a5fb5", "#6b2f8f", "#401060"].map(hex), night
 
 type Props = {
   campus: Campus; base: Base; network: number[][]; result: Result; minute: number; layers: Layers; selected: string | null;
-  target: Target | null; places: Place[]; hotspots: Hotspot[]; onPick: (id: string | null) => void;
+  target: Target | null; places: Place[]; hotspots: Hotspot[]; liveBuses: LiveBus[]; onPick: (id: string | null) => void;
 };
 
-export default function CampusMap({ campus, base, network, result, minute, layers, selected, target, places, hotspots, onPick }: Props) {
+export default function CampusMap({ campus, base, network, result, minute, layers, selected, target, places, hotspots, liveBuses, onPick }: Props) {
   const [view, setView] = useState<MapViewState>(HOME);
   useEffect(() => {
     if (target) setView((v) => ({ ...v, longitude: target.lon, latitude: target.lat, zoom: target.zoom ?? Math.max(v.zoom, 15.8), transitionDuration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900, transitionInterpolator: new FlyToInterpolator() }));
@@ -104,8 +104,8 @@ export default function CampusMap({ campus, base, network, result, minute, layer
       updateTriggers: { getColor: [frame, theme, result.id], getWidth: [frame, result.id], getPath: result.id }, transitions: { getWidth: 250 },
     }),
     layers.buses && new PathLayer<Campus["routes"][number]>({
-      id: "routes", data: campus.routes.filter((r) => !result.scenario.suspended_routes.includes(r.id)), getPath: (r) => join(r.edges.map((e) => paths[e])), getColor: (r) => hex(r.color),
-      getWidth: 5, widthMinPixels: 2.5, jointRounded: true, ...flat, updateTriggers: { getPath: result.id },
+      id: "routes", data: campus.routes.filter((r) => runs(r, result.scenario, minute)), getPath: (r) => unpack(r.path), getColor: (r) => hex(r.color),
+      getWidth: 5, widthMinPixels: 2.5, jointRounded: true, ...flat,
     }),
     layers.buses && new ScatterplotLayer({ id: "stops", data: campus.stops, getPosition: (s) => [s.lon, s.lat], getRadius: 7, radiusMinPixels: 3, getFillColor: tone(PLAIN_WALL), getLineColor: hex("#5b6478"), stroked: true, lineWidthMinPixels: 1.5, ...flat }),
     new SolidPolygonLayer<(typeof shapes.other)[number]>({
@@ -133,6 +133,10 @@ export default function CampusMap({ campus, base, network, result, minute, layer
       pickable: true, parameters: { depthCompare: "always" },
     }),
     new TextLayer<Place>({ id: "place-rank", data: places, getPosition: (p) => [p.lon, p.lat, 30], getText: (p) => String(places.indexOf(p) + 1), getSize: 15, getColor: [20, 14, 8], fontWeight: 700, fontFamily: "Libre Franklin Variable, sans-serif", parameters: { depthCompare: "always" }, updateTriggers: { getText: places } }),
+    layers.live && new ScatterplotLayer<LiveBus>({
+      id: "live", data: liveBuses, getPosition: (b) => [b.lon, b.lat, 6], getRadius: 14, radiusMinPixels: 9, getFillColor: (b) => hex(campus.routes.find((r) => r.id === b.route)?.color ?? "#5b6478"),
+      stroked: true, getLineColor: [255, 255, 255], lineWidthMinPixels: 3, billboard: true, pickable: true, parameters: { depthCompare: "always" }, transitions: { getPosition: 1500 },
+    }),
     new TextLayer<Building>({
       id: "names", data: LANDMARKS.map((id) => campus.buildings.find((b) => b.id === id)!).filter(Boolean), getPosition: (b) => [b.lon, b.lat, 26], getText: (b) => SHORT[b.id] ?? b.name,
       getSize: 13, fontFamily: "Libre Franklin Variable, sans-serif", fontWeight: 600, getColor: sun > 0.5 ? [28, 34, 50] : [255, 255, 255], outlineColor: [...tone(GROUND), 255], outlineWidth: 4, fontSettings: { sdf: true, fontSize: 96, buffer: 12 },
@@ -143,7 +147,8 @@ export default function CampusMap({ campus, base, network, result, minute, layer
   const tooltip = ({ object, layer }: PickingInfo) => {
     if (!object) return null;
     const b = layer?.id === "known" ? campus.buildings[object.i] : null;
-    const text = b ? `${b.name}\nAbout ${Math.round(fullness(object.i) * 100)}% full at ${clock(minute)} (estimate)` : object.name;
+    const text = b ? `${b.name}\nAbout ${Math.round(fullness(object.i) * 100)}% full at ${clock(minute)} (estimate)`
+      : layer?.id === "live" ? `${campus.routes.find((r) => r.id === object.route)?.name ?? "UVA bus"}\n${object.mph ? `Moving at ${object.mph} mph` : "Stopped"}, live from UVA's bus tracker` : object.name;
     return { text, style: { background: "#fff", color: "#1c2232", borderRadius: "6px", padding: "8px 10px", font: "14px/1.4 Libre Franklin Variable, sans-serif", boxShadow: "0 2px 10px #0003" } };
   };
 
@@ -161,17 +166,4 @@ const SHORT: Record<string, string> = { "john-paul-jones-arena": "JPJ Arena", "o
 /** Agent paths arrive as absolute integers; unpack() wants steps. */
 function delta(p: number[]): number[] {
   return p.map((v, i) => (i < 2 ? v : v - p[i - 2]));
-}
-/** Chain edge geometries end to end, flipping any drawn the other way round. */
-function join(parts: XY[][]): XY[] {
-  const near = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 2e-5;
-  const out: XY[] = [];
-  parts.forEach((p, i) => {
-    let part = p;
-    const next = parts[i + 1];
-    if (out.length ? !near(out[out.length - 1], p[0]) && near(out[out.length - 1], p[p.length - 1])
-      : next && (near(p[0], next[0]) || near(p[0], next[next.length - 1]))) part = [...p].reverse();
-    out.push(...(out.length ? part.slice(1) : part));
-  });
-  return out;
 }

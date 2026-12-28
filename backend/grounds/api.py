@@ -19,6 +19,7 @@ from pydantic import Field
 
 from .agent import claude, rules
 from .campus import get_campus
+from .live import LiveBuses, Offline
 from .places import neighbourhood
 from .scenario import MEASURES, DayType, Scenario, Strict
 from .service import Busy, Service, UnknownPlace
@@ -56,6 +57,7 @@ def visitor(request: Request) -> str:
 
 ask_limit, run_limit = Limiter(8, 6), Limiter(30, 20)
 service: Service
+live = LiveBuses()
 
 
 def warm() -> None:
@@ -86,6 +88,11 @@ async def busy(_, __):
     return JSONResponse({"detail": "The simulator is busy. Try again in a few seconds."}, 503, headers={"Retry-After": "5"})
 
 
+@app.exception_handler(Offline)
+async def offline(_, __):
+    return JSONResponse({"detail": "UVA's bus tracker isn't answering right now."}, 503, headers={"Retry-After": "15"})
+
+
 @app.exception_handler(UnknownPlace)
 async def unknown(_, err):
     return JSONResponse({"detail": str(err)}, 422)
@@ -105,7 +112,7 @@ def health():
 @app.get("/api/campus")
 def campus():
     c = get_campus()
-    routes = [{"id": r["id"], "name": r["name"], "color": r["color"], "stops": r["stops"], "edges": c.route_shapes[r["id"]]["edges"]} for r in c.routes]
+    routes = [{"id": r["id"], "name": r["name"], "color": r["color"], "stops": r["stops"], "path": r["path"], "service": r["service"]} for r in c.routes]
     keep = ("id", "name", "kind", "lon", "lat", "capacity", "capacity_basis", "capacity_source", "aliases", "floors")
     return {"source": c.source, "buildings": [{k: b[k] for k in keep} | {"bookable": bool(b["bookable"])} for b in c.buildings],
             "stops": c.stops, "routes": routes, "parking": c.parking, "measures": MEASURES,
@@ -124,6 +131,12 @@ def saved(key: str, request: Request):
     if not body:
         raise HTTPException(404, "That scenario has expired. Run it again.")
     return zipped(body, request, "public, max-age=86400")
+
+
+@app.get("/api/buses")
+def buses(response: Response):
+    response.headers["Cache-Control"] = "public, max-age=5"
+    return {"basis": "observed", "buses": live.get()}
 
 
 @app.post("/api/advice")
