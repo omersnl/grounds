@@ -6,6 +6,7 @@ import Editor from "./Editor";
 import GameForm from "./GameForm";
 import { startEngine } from "./engine";
 import Inspector from "./Inspector";
+import { findClaude, hasClaude } from "./sampler";
 import Results from "./Results";
 import Timeline, { span } from "./Timeline";
 import type { Advice, Base, Campus, EngineState, LiveBus, Place, Result, Role, Scenario } from "./types";
@@ -49,6 +50,9 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>("Loading Grounds");
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState<{ text: string; by: string } | null>(null);
+  const [ai, setAi] = useState(false);                     // the viewer's own Claude can answer, see sampler.ts
+  const [draft, setDraft] = useState<string | null>(null); // that answer while it is being written
+  const stop = useRef<AbortController | null>(null);
   const [role, setRole] = useState<Role>("fan");
   const [question, setQuestion] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
@@ -101,7 +105,7 @@ export default function App() {
     turn.current++;
     setBusy(label); setError(null); setPlaying(false);
     const mine = turn.current;
-    try { await job(); } catch (e) { if (mine === turn.current) setError(e instanceof Error ? e.message : "That didn't work. Try again."); }
+    try { await job(); } catch (e) { if (mine === turn.current && !stop.current?.signal.aborted) setError(e instanceof Error ? e.message : "That didn't work. Try again."); }
     if (mine === turn.current) setBusy(null);
   }, []);
 
@@ -116,6 +120,8 @@ export default function App() {
     });
   }, [work, show]);
 
+  useEffect(() => { if (DEMO) findClaude().then(setAi); }, []);
+
   const run = useCallback((s: Scenario) => work(s.event ? "Simulating the crowd" : "Working it out", async () => {
     const mine = turn.current;
     const r = await runScenario(s);
@@ -129,7 +135,9 @@ export default function App() {
     setReply(null);
     work("Thinking it through", async () => {
       const mine = turn.current;
-      const a = await ask(text, minute, result.scenario, selected, role);
+      const ctl = (stop.current = new AbortController());
+      if (hasClaude()) setDraft("");
+      const a = await ask(text, minute, result.scenario, selected, role, { campus: data.campus, signal: ctl.signal, onText: (t) => mine === turn.current && setDraft(t) }).finally(() => { setDraft(null); setAi(hasClaude()); });
       if (mine !== turn.current) return;
       const scenario = a.actions.filter((x) => x.type === "scenario").at(-1);
       const game = scenario && fingerprint(scenario.scenario) === fingerprint(result.scenario);
@@ -169,7 +177,7 @@ export default function App() {
   const onBrief = () => work("Writing the briefing", async () => {
     const mine = turn.current;
     const base = result!.scenario.measures.length ? await runScenario(bare(result!.scenario)) : result!;
-    const b = await explain(base, advice!.found!);
+    const b = await explain(base, advice!.found!, data!.campus);
     if (mine === turn.current) setBriefing(b.answer);
   });
 
@@ -226,20 +234,22 @@ export default function App() {
             <input id="ask" maxLength={500} value={question} placeholder="Parking, studying, crowds…" autoComplete="off" onChange={(e) => setQuestion(e.target.value)} />
             <button className="primary" disabled={!!busy || !question.trim()}>Ask</button>
           </form>
-          {reply ? (
-            <div className="reply" aria-live="polite"><p>{reply.text}</p><p className="note">{reply.by === "claude" ? "Answered by AI, using the simulator for every number." : "Answered by the app's built-in rules."}</p>
+          {draft !== null ? (
+            <div className="reply" aria-live="polite"><p>{draft || "Claude is reading the simulator's results. This can take up to a minute, and the first time it asks for your permission."}</p><button className="link" onClick={() => stop.current?.abort()}>Stop</button></div>
+          ) : reply ? (
+            <div className="reply" aria-live="polite"><p>{reply.text}</p><p className="note">{reply.by === "viewer" ? "Written by Claude on your own Claude account, from the simulator's saved results." : reply.by === "claude" ? "Answered by AI, using the simulator for every number." : "Answered by the app's built-in rules."}</p>
               {places.length > 0 && <ol>{places.map((p) => <li key={p.id}><button className="link" onClick={() => { fly(p, 16.4); setSelected(p.id); }}>{p.name}</button> <span>{p.note}</span></li>)}</ol>}
               <button className="link" onClick={() => { setReply(null); setSelected(null); show(result, data.campus); }}>Clear answer</button></div>
           ) : (
             <ul className="tries">
-              {[...QUESTIONS[role].recorded, ...(locked ? [] : QUESTIONS[role].live)].map((q) => <li key={q}><button className="link" disabled={!!busy} onClick={() => { setQuestion(q); submit(q); }}>{q}</button></li>)}
+              {[...QUESTIONS[role].recorded, ...(ai ? QUESTIONS[role].claude : []), ...(locked ? [] : QUESTIONS[role].live)].map((q) => <li key={q}><button className="link" disabled={!!busy} onClick={() => { setQuestion(q); submit(q); }}>{q}</button></li>)}
             </ul>
           )}
           {DEMO && !sim.ready && !sim.broken && <p className="note" role="status">Getting the simulator ready{sim.share < 1 ? `: ${Math.round(sim.share * 100)}%` : ""}</p>}
         </section>
         <GameForm games={data.campus.games} shown={result.scenario} busy={!!busy} locked={locked} onRun={(s) => { setReply(null); run(s); }} />
         {editing ? <Editor campus={data.campus} start={result.scenario} busy={!!busy} onRun={run} onCancel={() => setEditing(false)} />
-          : big ? <Answer role={role} locked={locked} briefing={briefing} onBrief={onBrief} result={result} before={before} advice={advice?.found ?? null} failed={!!advice?.failed} progress={progress?.done ?? 0} busy={!!busy} onRun={run} />
+          : big ? <Answer role={role} locked={locked && !ai} briefing={briefing} onBrief={onBrief} result={result} before={before} advice={advice?.found ?? null} failed={!!advice?.failed} progress={progress?.done ?? 0} busy={!!busy} onRun={run} />
           : <section className="answer"><h2>{result.scenario.title}</h2>
               <dl className="kpis">{result.kpis.map((k) => <div key={k.label}><dt>{k.label}</dt><dd>{k.value}</dd><dd>{k.detail}</dd></div>)}</dl>
               <p className="note">Estimates from a model, not real counts.</p></section>}

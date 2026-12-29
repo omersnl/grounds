@@ -36,9 +36,9 @@ export const PRESETS: { label: string; scenario: Scenario }[] = [
 ];
 export const JPJ = "john-paul-jones-arena";
 /** The recorder saves the first list, so it works where the simulator can't run. Keep in step with pipeline/record_demo.py. */
-export const QUESTIONS: Record<Role, { recorded: string[]; live: string[] }> = {
-  fan: { recorded: ["Where should I park without a pass?", "When should I leave to beat the crowd?", "Find a quiet place to study near food"], live: ["What if it rains starting at 5 PM?"] },
-  staff: { recorded: ["What would help the most?", "How busy is Clemons at 9 PM?"], live: ["What if it rains starting at 5 PM?", "What if Copeley Road is fully closed?"] },
+export const QUESTIONS: Record<Role, { recorded: string[]; live: string[]; claude: string[] }> = {
+  fan: { recorded: ["Where should I park without a pass?", "When should I leave to beat the crowd?", "Find a quiet place to study near food"], live: ["What if it rains starting at 5 PM?"], claude: ["Which home game is easiest to drive to?"] },
+  staff: { recorded: ["What would help the most?", "How busy is Clemons at 9 PM?"], live: ["What if it rains starting at 5 PM?", "What if Copeley Road is fully closed?"], claude: ["Which home game needs the most help?"] },
 };
 /** A scheduled game as a scenario, with the crowd that game is likely to draw. */
 export function fromGame(g: Game): Scenario {

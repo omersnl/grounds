@@ -1,4 +1,5 @@
 import { engine, engineBroken } from "./engine";
+import { askClaude, briefClaude, hasClaude } from "./sampler";
 import { bare } from "./util";
 import type { Advice, Answer, Base, Campus, GraphNode, LiveBus, Result, Role, Scenario } from "./types";
 
@@ -27,7 +28,7 @@ export function fingerprint(s: Scenario): string {
 
 type Tape = { runs: Record<string, string>; advice: Record<string, Advice>; graph: Record<string, GraphNode>; answers: Record<string, Answer> };
 let tape: Promise<Tape> | undefined;
-const recorded = () => (tape ??= send<Tape>("./demo/tape.json"));
+export const recorded = () => (tape ??= send<Tape>("./demo/tape.json"));
 type Progress = (done: number, note: string) => void;
 
 export const loadCampus = () => send<Campus>(DEMO ? "./demo/campus.json" : "/api/campus");
@@ -50,17 +51,22 @@ export async function getAdvice(s: Scenario, progress?: Progress): Promise<Advic
   if (!DEMO) return send("/api/advice", s);
   return (await recorded()).advice[fingerprint(s)] ?? engine<Advice>("advice", { scenario: s }, progress);
 }
-export async function ask(text: string, minute: number, s: Scenario, near: string | null, role: Role): Promise<Answer> {
+export async function ask(text: string, minute: number, s: Scenario, near: string | null, role: Role, live: { campus: Campus; signal: AbortSignal; onText: (text: string) => void }): Promise<Answer> {
   const today = { day_type: s.day_type, weekend: s.weekend };
   if (!DEMO) return send("/api/ask", { text, minute: Math.round(minute), ...today, near, role, scenario: s });
   const known = (await recorded()).answers[`${role}|${text}|${fingerprint(bare(s))}`];
+  if (hasClaude()) {
+    try { return await askClaude({ text, minute, scenario: s, near, role, ...live }); }
+    catch (e) { if (!known || live.signal.aborted) throw e; }       // a recorded answer beats an error
+  }
   if (known && engineBroken()) return known;
   if (engineBroken()) throw new Error("This preview can only answer the questions suggested below. The public demo answers any question.");
   return engine<Answer>("ask", { text, minute: Math.round(minute), today, near, role, scenario: s });
 }
 /** Put the plan into words. The simulator supplies every number. */
-export async function explain(result: Result, advice: Advice): Promise<{ answer: string; by: string }> {
+export async function explain(result: Result, advice: Advice, campus: Campus): Promise<{ answer: string; by: string }> {
   if (!DEMO) return send("/api/brief", result.scenario);
+  if (hasClaude()) return briefClaude(result, advice, campus);
   const { walk: _w, road_load: _r, agents: _a, occupancy: _o, ...light } = result;
   return engine("brief", { result: light, advice });
 }
