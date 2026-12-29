@@ -46,6 +46,13 @@ def test_ask(web):
     assert r["by"] == "rules" and r["actions"][0]["places"]
 
 
+def test_brief(web):
+    game = {"event": {"venue_id": "john-paul-jones-arena", "attendees": 9000, "start": 1140, "duration": 130}}
+    r = web.post("/api/brief", json=game)
+    assert r.status_code == 200 and r.json()["by"] == "rules" and "minutes" in r.json()["answer"]
+    assert web.post("/api/brief", json={}).status_code == 422
+
+
 def test_rate_limit():
     limit = api.Limiter(per_minute=1, burst=2)
     limit.take("a"), limit.take("a"), limit.take("b")

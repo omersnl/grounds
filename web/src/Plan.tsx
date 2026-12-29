@@ -22,6 +22,7 @@ export default function Plan({ result: r, advice, progress, busy, waiting, brief
       {plan ? <>
         <p className="swing"><b>{num(plan.before.lost)}</b> to <b>{num(plan.after.lost)}</b> minutes lost per person</p>
         <ol className="steps">{plan.steps.map((x) => <li key={x.measure}><p>{x.title}</p><b>−{num(x.saves)} min</b><span>Needs: {low(x.needs)}.</span></li>)}</ol>
+        {plan.note && <p className="note">{plan.note}</p>}
         <div className="row">
           <button className="primary" disabled={busy} onClick={() => onRun(on ? base : { ...base, measures: plan.measures })}>{on ? "Show it without the plan" : "Show the plan on the map"}</button>
           {!brief && <button disabled={busy || writing} onClick={onExplain}>{writing ? "Writing…" : "Explain this plan"}</button>}

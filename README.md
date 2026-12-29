@@ -66,6 +66,8 @@ Overture Maps ─► pipeline/ ─► campus.json ─► backend/ (FastAPI) ─�
 
 This finds a good plan in about 15 runs instead of trying every combination. It can miss a pair that only works together.
 
+Time fans choose to spend at the arena, such as staying for a program after the game or coming early, does not count as lost. Counting it would shrink or cancel what those two measures save.
+
 ## What's real and what's estimated
 
 | Real | Estimated |
