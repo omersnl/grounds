@@ -12,8 +12,16 @@ from ..service import Busy, Service
 from .prompt import SYSTEM, question_text, tool_list
 from .tools import ToolError, call
 
-MODEL = os.environ.get("GROUNDS_MODEL", "claude-opus-5-6")
+MODEL = os.environ.get("GROUNDS_MODEL") or "claude-haiku-5-5"
 MAX_TURNS = 6
+
+
+def send(client: anthropic.Anthropic, **request):
+    """One call to Claude, with the settings the chosen model accepts."""
+    if "haiku" in MODEL:            # if Haiku declines, no other model can step in, and asking for one can be an error
+        return client.messages.create(model=MODEL, output_config={"effort": "medium"}, **request)
+    return client.beta.messages.create(model=MODEL, output_config={"effort": "low"}, betas=["server-side-fallback-2026-07-01"], fallbacks="default", **request)
+
 
 def answer(question: str, here: dict, minute: int, today: dict, service: Service, client: anthropic.Anthropic | None = None,
            now: Scenario | None = None, role: str = "fan") -> dict:
@@ -21,10 +29,7 @@ def answer(question: str, here: dict, minute: int, today: dict, service: Service
     messages: list = [{"role": "user", "content": question_text(question, here, minute, today, now, role)}]
     actions, used = [], []
     for _ in range(MAX_TURNS):
-        reply = client.beta.messages.create(
-            model=MODEL, max_tokens=8000, system=SYSTEM, tools=tool_list(), messages=messages,
-            output_config={"effort": "low"}, cache_control={"type": "ephemeral"},
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+        reply = send(client, max_tokens=8000, system=SYSTEM, tools=tool_list(), messages=messages, cache_control={"type": "ephemeral"})
         if reply.stop_reason == "refusal":
             return {"answer": "I can't help with that one. Ask me about getting around, studying or events on Grounds.", "actions": [], "tools": used}
         if reply.stop_reason != "tool_use":
@@ -51,6 +56,5 @@ def answer(question: str, here: dict, minute: int, today: dict, service: Service
 def brief(text: str, client: anthropic.Anthropic | None = None) -> str:
     """One plain reply to a prepared prompt. Empty if Claude declines."""
     client = client or anthropic.Anthropic(timeout=60, max_retries=2)
-    reply = client.beta.messages.create(model=MODEL, max_tokens=4000, messages=[{"role": "user", "content": text}], output_config={"effort": "low"},
-                                        betas=["server-side-fallback-2026-07-01"], fallbacks="default")
+    reply = send(client, max_tokens=4000, messages=[{"role": "user", "content": text}])
     return "" if reply.stop_reason == "refusal" else "\n\n".join(b.text for b in reply.content if b.type == "text").strip()

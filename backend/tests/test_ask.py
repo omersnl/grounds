@@ -4,11 +4,14 @@ The rule parser runs on every commit. Set ANTHROPIC_API_KEY and RUN_AI_EVALS=1 t
 Claude through the same cases (this costs money).
 """
 import os
+import sys
 
 import pytest
+from pydantic import ValidationError
 
 from grounds.agent import claude, rules
 from grounds.agent.prompt import tool_list
+from grounds.agent.tools import TOOLS
 from grounds.campus import get_campus
 
 WEEKDAY = {"day_type": "academic", "weekend": False}
@@ -41,7 +44,7 @@ FOLLOW_UPS = [     # asked with the Louisville game on screen
 
 def dig(d, path):
     for k in path.split("."):
-        d = d[k]
+        d = d[k] if d else None
     return d
 
 
@@ -127,10 +130,45 @@ def test_claude_refusal_runs_nothing():
     assert claude.answer("x", {}, 840, WEEKDAY, None, client=fake)["actions"] == []
 
 
+@pytest.mark.parametrize("model,has_fallback", [("claude-haiku-5-5", False), ("claude-opus-5-6", True)])
+def test_each_model_gets_only_settings_it_accepts(model, has_fallback, monkeypatch):
+    sent = {}
+    client = Block(messages=Block(create=lambda **k: sent.update(k)), beta=Block(messages=Block(create=lambda **k: sent.update(k))))
+    monkeypatch.setattr(claude, "MODEL", model)
+    claude.send(client, max_tokens=10, messages=[])
+    assert sent["model"] == model and ("fallbacks" in sent) == ("betas" in sent) == has_fallback
+
+
+@pytest.fixture(scope="module")
+def tokens():
+    """Adds up what the AI questions used and prints it at the end."""
+    used = {"read": 0, "written": 0, "calls": 0}
+    yield used
+    if used["calls"]:
+        print(f"\n{claude.MODEL}: {used['calls']} calls, {used['read']:,} tokens read, {used['written']:,} written", file=sys.__stderr__)
+
+
 @pytest.mark.skipif(os.environ.get("RUN_AI_EVALS") != "1", reason="costs money; set RUN_AI_EVALS=1")
-@pytest.mark.parametrize("question,tool,expected", CASES)
-def test_claude_evals(question, tool, expected, service, monkeypatch):
-    calls, real = [], claude.call
+@pytest.mark.parametrize("question,tool,expected,follow_up", [(*c, False) for c in CASES] + [(*c, True) for c in FOLLOW_UPS])
+def test_claude_evals(question, tool, expected, follow_up, service, jpj, tokens, monkeypatch):
+    calls, real, send = [], claude.call, claude.send
+
+    def counted(*a, **k):
+        reply = send(*a, **k)
+        u = reply.usage
+        tokens["calls"] += 1
+        tokens["read"] += u.input_tokens + (u.cache_creation_input_tokens or 0) + (u.cache_read_input_tokens or 0)
+        tokens["written"] += u.output_tokens
+        return reply
+
+    def fits(name, args):
+        try:
+            args = TOOLS[name].model_validate(args).model_dump()         # fills in defaults the model left out
+        except ValidationError:
+            return False
+        return name == tool and all(dig(args, k) == v for k, v in expected.items())
+
+    monkeypatch.setattr(claude, "send", counted)
     monkeypatch.setattr(claude, "call", lambda n, a, s, h: (calls.append((n, a)), real(n, a, s, h))[1])
-    claude.answer(question, get_campus().building["rotunda"], 840, WEEKDAY, service)
-    assert any(n == tool and all(dig(a, k) == v for k, v in expected.items()) for n, a in calls), calls
+    claude.answer(question, get_campus().building["rotunda"], 840, WEEKDAY, service, now=jpj if follow_up else None, role="staff")
+    assert any(fits(n, a) for n, a in calls), calls

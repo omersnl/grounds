@@ -5,6 +5,7 @@ services:
     environment:
       DATABASE_URL: postgresql://grounds:grounds@db/grounds
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GROUNDS_MODEL: ${GROUNDS_MODEL:-}
     depends_on:
       db: { condition: service_healthy }
   db:
