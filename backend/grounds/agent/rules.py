@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from ..campus import get_campus
-from ..scenario import BIG, JPJ, Scenario
+from ..scenario import BIG, JPJ, Scenario, the
 from ..service import Service
 from .tools import call
 
@@ -146,7 +146,9 @@ def answer(question: str, here: dict, minute: int, today: dict, service: Service
         lost = lambda kpis: next((k["value"].removesuffix(" min") for k in kpis if k["label"] == "Lost per person"), None)
         then, before = lost(summary["headline_numbers"]), lost(service.run_dict(now)["kpis"])
         if then and before:
-            text = f"The average person would lose about {then} minutes, against {before} in the scenario you had open. {text}"
+            planned = " with the plan still on" if now.measures else ""
+            text = (f"That barely changes the total: about {then} minutes lost per person{planned}, the same as before. {text}" if abs(float(then) - float(before)) < 1.5 else
+                    f"The average person would lose about {then} minutes{planned}, {'up' if float(then) > float(before) else 'down'} from {before}. {text}")
     return {"answer": text, "actions": [action] if action else [], "tools": [name]}
 
 
@@ -173,7 +175,6 @@ def _venues(r):
 
 def _scenario(r):
     out = []
-    the = lambda name: f"the {name[0].lower()}{name[1:]}" if name.startswith(("Sidewalk", "Path", "Steps", "Crossing", "Drive")) else name
     if r.get("event"):
         if r["crowded_paths"]:
             h = r["crowded_paths"][0]
@@ -184,8 +185,8 @@ def _scenario(r):
         if roads:
             out.append(f"The slowest roads are {', '.join(roads[:-1]) + ' and ' + roads[-1] if len(roads) > 1 else roads[0]}.")
         k = {x["label"]: x for x in r["headline_numbers"]}
-        no_space = k["Cars with no space"]
-        if no_space["value"] != "0":
+        no_space = k.get("Cars with no space")
+        if no_space and no_space["value"] != "0":
             out.append(f"About {no_space['value']} cars find no space on Grounds.")
         for x in r["shuttles"]:
             if x["after"]["wait_p90"] >= 10:
@@ -213,6 +214,8 @@ def _park(r):
     free = next((l for l in anyone if l["rule"] == "free" and l is not a), None)
     text = (f"Without a pass, try {a['name']}. It is about a {a['walk_minutes']} minute walk, {'it fills around ' + a['full_at'] if a['full_at'] else 'it should not fill'}, "
             f"and the average car there is clear about {a['minutes_to_get_out']} minutes after the end.")
+    if a["rule"] == "closed":
+        text += " That lot is only open because the plan on screen opens it."
     if free:
         text += f" For free parking, {free['name']} is a {free['walk_minutes']} minute walk and takes about {free['minutes_to_get_out']} minutes to leave."
     pass_ = next((l for l in r["lots"] if l["rule"] == "pass"), None)
@@ -248,5 +251,5 @@ def brief(result: dict, advice: dict) -> str:
     text = f"The model expects the average person to lose about {result['metrics']['lost']:.0f} minutes, mostly to {cause}. "
     if spots and spots[0]["crowded"]:
         a, b = spots[0]["crowded"]
-        text += f"The tightest spot on foot is {spots[0]['name']}, crowded from {a} to {b}. "
+        text += f"The tightest spot on foot is {the(spots[0]['name'])}, crowded from {a} to {b}. "
     return text + _plan({"plan": advice["plan"], "each_measure_alone": advice["options"]})

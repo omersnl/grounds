@@ -78,3 +78,8 @@ class Scenario(Strict):
 def clock(minute: float) -> str:
     m = int(round(minute)) % 1440
     return f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
+
+
+def the(place: str) -> str:
+    """Paths without a name of their own read better as "the sidewalk on Massie Road"."""
+    return f"the {place[0].lower()}{place[1:]}" if place.startswith(("Sidewalk", "Path", "Steps", "Crossing", "Drive")) else place

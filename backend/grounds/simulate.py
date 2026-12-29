@@ -20,7 +20,7 @@ import simpy
 
 from .baseline import WEATHER, Day, ordinary_day
 from .campus import MX, MY, Campus, get_campus, path_to_source
-from .scenario import BIG, JPJ, MEASURES, NEEDS, Scenario, clock
+from .scenario import BIG, JPJ, MEASURES, NEEDS, Scenario, clock, the
 
 T0, T1, STEP = 360, 1560, 5                  # simulated day, minutes after midnight
 BINS = (T1 - T0) // STEP
@@ -348,6 +348,7 @@ def simulate(s: Scenario, detail: bool = True) -> dict:
         "occupancy": {"usual": np.rint(usual.occupancy).astype(int).tolist(), "scenario": None},
         "routes": route_report(campus, usual, day, s),
         "event": None, "agents": None, "lots": [], "shuttles": [], "roads": [], "hotspots": [],
+        "timeline": [], "lost": None, "metrics": None,
     }
     occ = day.occupancy.copy()
     total, road_vc = walk_day, None
@@ -541,6 +542,9 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
                 {"label": "Average walk in", "value": f"{round(float((people * [walk_to[n] for n in src.nodes]).sum() / people.sum()) / speed_in)} min", "detail": "door to door"})
     if not small:
         kpis = kpis[:4]
+    if jpj and metrics["overflow_cars"] == 0:
+        full = min((l for l in lots_out if l["rule"] == "pass" and l["full_at"]), key=lambda l: l["full_minute"], default=None)
+        kpis[2] = {"label": "JPJ's own lots start to fill", "value": full["full_at"] if full else "They don't", "detail": f"{round(cars):,} cars arriving, and all find a space"}
     return {
         "lost": lost, "timeline": [] if small else timeline(campus, s, lots_out, spots, shuttles, end, clear, first_bus=e.start - campus.jpj["shuttle"]["starts"] if jpj else None),
         "event": {"venue": venue["name"], "end": end, "modes": {"Drive and park": round(drivers), "Walk from nearby": round(e.attendees * on_foot),
@@ -594,7 +598,7 @@ def timeline(campus: Campus, s: Scenario, lots, spots, shuttles, end, clear, fir
     for phase, words in (("arriving", "Arrivals peak on"), ("leaving", "Departures peak on")):
         worst = next((h for h in spots if h["phase"] == phase), None)
         if worst:
-            add(worst["minute"], f"{words} {worst['name']}, {worst['people_per_min']} people a minute")
+            add(worst["minute"], f"{words} {the(worst['name'])}, {worst['people_per_min']} people a minute")
     add(e.start, "Tipoff" if at_jpj(s) else "Start")
     add(end, "Final buzzer" if at_jpj(s) else "End")
     add(clear, "95% of cars are gone")

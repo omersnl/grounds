@@ -1,4 +1,4 @@
-import type { Route, Scenario } from "./types";
+import type { Game, Route, Scenario } from "./types";
 
 export type XY = [number, number];
 /** Undo the pipeline's delta encoding. */
@@ -30,23 +30,39 @@ export function daylight(minute: number): number {
 
 export const PLAIN: Scenario = {
   title: "An ordinary weekday", day_type: "academic", weekend: false, weather: { kind: "clear", start: 0, end: 1560 },
-  event: null, closed_buildings: [], suspended_routes: [], measures: [],
+  event: null, closed_buildings: [], suspended_routes: [], measures: [], copeley: "open",
 };
 const football = { venue_id: "scott-stadium", name: "Football at Scott Stadium", attendees: 55000, start: 1140, duration: 210 };
 export const PRESETS: { label: string; scenario: Scenario }[] = [
   { label: "Rainy football night", scenario: { ...PLAIN, title: "Virginia Tech at Scott Stadium, in the rain", weekend: true, weather: { kind: "rain", start: 1020, end: 1560 }, event: football } },
-  { label: "Basketball sell-out", scenario: { ...PLAIN, title: "Sold-out basketball at JPJ", event: { venue_id: "john-paul-jones-arena", name: "Basketball at JPJ", attendees: 14000, start: 1140, duration: 130 } } },
   { label: "Shannon closed in finals", scenario: { ...PLAIN, title: "Shannon Library closes during finals", day_type: "exam", closed_buildings: ["shannon-library"] } },
   { label: "Snowstorm", scenario: { ...PLAIN, title: "A major snowstorm", weather: { kind: "snow", start: 0, end: 1560 } } },
   { label: "No Gold Line", scenario: { ...PLAIN, title: "The Gold Line is suspended", suspended_routes: ["gold"] } },
   { label: "Ordinary weekday", scenario: PLAIN },
 ];
+export const JPJ = "john-paul-jones-arena";
 export const QUESTIONS = [
-  "UVA plays Virginia Tech at Scott Stadium Saturday at 7 PM. Assume 55,000 people and heavy rain from 5 PM.",
-  "Where should I study right now if I want somewhere quiet, within a 10-minute walk, with food nearby?",
-  "What would happen if Alderman Library closed during finals week?",
-  "Find the best location for a Turkish Student Association event expecting 150 people.",
+  "Where should I park without a pass?",
+  "What would help the most?",
+  "What if it rains starting at 5 PM?",
+  "What if Copeley Road is fully closed?",
 ];
+/** A scheduled game as a scenario, with the crowd that game is likely to draw. */
+export function fromGame(g: Game): Scenario {
+  return { ...PLAIN, title: `${g.opponent} at JPJ`, day_type: g.day_type, weekend: g.weekend, copeley: g.copeley,
+    event: { venue_id: JPJ, name: `${g.opponent} at JPJ`, attendees: g.expected, start: g.start, duration: 130 } };
+}
+export function gameDate(g: Game): string {
+  const [y, m, d] = g.date.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+/** The next game by the visitor's own calendar, or the last one once the season is over. */
+export function nextGame(games: Game[], now = new Date()): Game {
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((v) => String(v).padStart(2, "0")).join("-");
+  return games.find((g) => g.date >= today) ?? games[games.length - 1];
+}
+export const bare = (s: Scenario): Scenario => ({ ...s, measures: [] });
+export const low = (s: string) => s[0].toLowerCase() + s.slice(1);
 /** Is this line on the road at this time of this kind of day? */
 export function runs(r: Route, s: Scenario, minute: number): boolean {
   const week = s.weekend ? "weekend" : "weekday", h = minute / 60;
