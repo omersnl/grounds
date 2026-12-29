@@ -64,7 +64,7 @@ export async function ask(text: string, minute: number, s: Scenario, near: strin
   return engine<Answer>("ask", { text, minute: Math.round(minute), today, near, role, scenario: s });
 }
 /** Put the plan into words. The simulator supplies every number. */
-export async function explain(result: Result, advice: Advice, campus: Campus): Promise<{ answer: string; by: string }> {
+export async function explain(result: Result, advice: Advice, campus: Campus): Promise<{ answer: string; by: string; model?: string }> {
   if (!DEMO) return send("/api/brief", result.scenario);
   if (hasClaude()) return briefClaude(result, advice, campus);
   const { walk: _w, road_load: _r, agents: _a, occupancy: _o, ...light } = result;

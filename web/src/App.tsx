@@ -10,7 +10,7 @@ import { findClaude, hasClaude } from "./sampler";
 import Results from "./Results";
 import Timeline, { span } from "./Timeline";
 import type { Advice, Base, Campus, EngineState, LiveBus, Place, Result, Role, Scenario } from "./types";
-import { JPJ, PLAIN, PRESETS, QUESTIONS, bare, clock, fromGame, nextGame, sameScenario, the } from "./util";
+import { JPJ, PLAIN, PRESETS, QUESTIONS, bare, clock, fromGame, modelName, nextGame, sameScenario, the } from "./util";
 
 const VIEWS: Record<View, { label: string; key?: string[] }> = {
   change: { label: "Changes", key: ["Better", "Worse"] },
@@ -49,7 +49,7 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState<string | null>("Loading Grounds");
   const [error, setError] = useState<string | null>(null);
-  const [reply, setReply] = useState<{ text: string; by: string } | null>(null);
+  const [reply, setReply] = useState<{ text: string; by: string; model?: string } | null>(null);
   const [ai, setAi] = useState(false);                     // the viewer's own Claude can answer, see sampler.ts
   const [draft, setDraft] = useState<string | null>(null); // that answer while it is being written
   const stop = useRef<AbortController | null>(null);
@@ -144,7 +144,7 @@ export default function App() {
       const kin = scenario && fingerprint(bare(scenario.scenario)) === fingerprint(bare(result.scenario));
       if (game) show(result, data.campus);
       else if (scenario) show({ ...(DEMO ? await runScenario(scenario.scenario) : await openScenario(scenario.id)), scenario: { ...scenario.scenario, title: titled(scenario.scenario), ...(kin && { title: result.scenario.title, event: result.scenario.event }) } }, data.campus);
-      setReply({ text: a.answer, by: a.by });
+      setReply({ text: a.answer, by: a.by, model: a.model });
       if (a.tools.includes("where_to_park")) { look("parking", game ? result : null); const v = data.campus.buildings.find((b) => b.id === result.scenario.event?.venue_id); if (v) { strayed.current = true; const phone = matchMedia("(max-width: 820px)").matches; fly({ lon: v.lon, lat: v.lat - (phone ? 0.001 : 0.002) }, phone ? 13.2 : 14.2); } }
       const last = a.actions.at(-1);
       if (last?.type === "places" && last.places.length) { strayed.current = true; setPlaces(last.places); setMinute(last.minute); fly(last.places[0], 15.6); }
@@ -237,7 +237,7 @@ export default function App() {
           {draft !== null ? (
             <div className="reply" aria-live="polite"><p>{draft || "Claude is reading the simulator's results. This can take up to a minute, and the first time it asks for your permission."}</p><button className="link" onClick={() => stop.current?.abort()}>Stop</button></div>
           ) : reply ? (
-            <div className="reply" aria-live="polite"><p>{reply.text}</p><p className="note">{reply.by === "viewer" ? "Written by Claude on your own Claude account, from the simulator's saved results." : reply.by === "claude" ? "Answered by AI, using the simulator for every number." : "Answered by the app's built-in rules."}</p>
+            <div className="reply" aria-live="polite"><p>{reply.text}</p><p className="note">{reply.by === "viewer" ? "Written by Claude on your own Claude account, from the simulator's saved results." : reply.by === "claude" ? `Answered by ${modelName(reply.model)}, using the simulator for every number.` : "Answered by the app's built-in rules."}</p>
               {places.length > 0 && <ol>{places.map((p) => <li key={p.id}><button className="link" onClick={() => { fly(p, 16.4); setSelected(p.id); }}>{p.name}</button> <span>{p.note}</span></li>)}</ol>}
               <button className="link" onClick={() => { setReply(null); setSelected(null); show(result, data.campus); }}>Clear answer</button></div>
           ) : (

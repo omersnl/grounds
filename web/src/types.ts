@@ -56,7 +56,7 @@ export type Action =
   | { type: "scenario"; id: string; scenario: Scenario }
   | { type: "places"; places: Place[]; minute: number }
   | { type: "focus"; id: string; minute?: number };
-export type Answer = { answer: string; actions: Action[]; tools: string[]; by: string };
+export type Answer = { answer: string; actions: Action[]; tools: string[]; by: string; model?: string };
 export type Neighbour = { id: string; rel: string; minutes: number | null; type: string; name: string; lon: number | null; lat: number | null };
 export type GraphNode = { id: string; type: string; name: string; links: Neighbour[]; lines: string[] };
 

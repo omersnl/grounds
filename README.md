@@ -25,12 +25,29 @@ For live reload, run `npm run dev` in `web/` alongside the API.
 
 To build the version that needs no server, see the top of `pipeline/record_demo.py`. The `demo` workflow builds it and puts it on GitHub Pages.
 
-Questions work out of the box with a small rule parser. To let Claude answer them, set `ANTHROPIC_API_KEY` before starting. It uses `claude-opus-5-6`, which needs 30-day data retention; set `GROUNDS_MODEL` to change it.
+### Let Claude answer questions
+
+Questions work out of the box with a small rule parser. To let Claude answer them instead, put an [API key](https://platform.claude.com/settings/keys) in a file called `.env` next to `docker-compose.yml`. Git ignores that file. Never commit the key or paste it anywhere else.
+
+```
+ANTHROPIC_API_KEY=your key
+```
+
+Then run `docker compose up --build` and ask something. The note under the answer names the model, such as "Answered by Claude Haiku 5.5", when Claude wrote it. If it says "built-in rules", `docker compose logs app` shows why, for example `AuthenticationError` for a mistyped key.
+
+It uses `claude-haiku-5-5`, the cheapest current model. A question makes two or three calls and should cost well under a cent. To use another model, add a line such as `GROUNDS_MODEL=claude-opus-5-6`, which costs about 40 times as much per token.
+
+To check that Claude turns questions into the right simulation, run the 17 test questions. This should cost a few cents with Haiku, and prints the tokens it used at the end:
+
+```bash
+docker compose run --rm --user root -e RUN_AI_EVALS=1 app sh -c "pip install -q pytest && cd backend && python -m pytest -q -k claude_evals"
+```
 
 | Variable | What it does |
 |---|---|
 | `DATABASE_URL` | Postgres for saved scenarios and questions. Without it they live in memory. |
 | `ANTHROPIC_API_KEY` | Turns on Claude for questions. |
+| `GROUNDS_MODEL` | Which Claude model answers (default `claude-haiku-5-5`). |
 | `SIM_SLOTS` | Simulations allowed at once per process (default 2). |
 | `TRUST_PROXY=1` | Read visitor addresses from `X-Forwarded-For`. Set only behind your own proxy. |
 

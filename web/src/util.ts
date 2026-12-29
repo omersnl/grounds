@@ -64,3 +64,9 @@ export function runs(r: Route, s: Scenario, minute: number): boolean {
 export const sameScenario = (a: Scenario, b: Scenario) => JSON.stringify({ ...a, title: "" }) === JSON.stringify({ ...b, title: "" });
 /** "Path by the arena" reads better mid-sentence as "the path by the arena". */
 export const the = (name: string) => /^(Sidewalk|Path|Steps|Crossing|Drive)/.test(name) ? `the ${low(name)}` : name;
+
+/** "claude-haiku-5-5" reads as "Claude Haiku 5.5". */
+export function modelName(id?: string): string {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id ?? "");
+  return m ? `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}` : id || "AI";
+}
