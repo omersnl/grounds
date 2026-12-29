@@ -1,6 +1,7 @@
+import { engine } from "./engine";
 import type { Advice, Answer, Base, Campus, GraphNode, LiveBus, Result, Scenario } from "./types";
 
-/** The preview build has no server. It replays responses recorded from the real one. */
+/** The demo build has no server. It opens with recorded runs and simulates anything else in the browser. */
 export const DEMO = import.meta.env.VITE_DEMO === "1";
 
 async function send<T>(path: string, body?: unknown): Promise<T> {
@@ -23,10 +24,10 @@ export function fingerprint(s: Scenario): string {
   return JSON.stringify(sorted({ ...rest, event: event ? bare : null }));
 }
 
-type Tape = { runs: Record<string, string>; advice: Record<string, Advice[]>; asks: Record<string, Answer>; graph: Record<string, GraphNode> };
+type Tape = { runs: Record<string, string>; advice: Record<string, Advice>; graph: Record<string, GraphNode> };
 let tape: Promise<Tape> | undefined;
 const recorded = () => (tape ??= send<Tape>("./demo/tape.json"));
-const NOT_RECORDED = "This preview only replays recorded runs. Start the full app to simulate your own.";
+type Progress = (done: number, note: string) => void;
 
 export const loadCampus = () => send<Campus>(DEMO ? "./demo/campus.json" : "/api/campus");
 export const loadBase = () => send<Base>("./basemap.json");
@@ -38,20 +39,26 @@ export async function runScenario(s: Scenario): Promise<Result> {
   // Results are cached by content, so put this visitor's own title back on.
   if (!DEMO) return { ...(await send<Result>("/api/scenarios", s)), scenario: s };
   const file = (await recorded()).runs[fingerprint(s)];
-  if (!file) throw new Error(NOT_RECORDED);
-  return { ...(await send<Result>(`./demo/${file}`)), scenario: s };
+  return { ...(file ? await send<Result>(`./demo/${file}`) : await engine<Result>("run", { scenario: s })), scenario: s };
 }
 export async function openScenario(id: string): Promise<Result> {
-  return send(DEMO ? `./demo/${id}.json` : `/api/scenarios/${encodeURIComponent(id)}`);
+  const r = await send<Result>(`/api/scenarios/${encodeURIComponent(id)}`);
+  return r.timeline ? r : runScenario({ ...r.scenario, copeley: r.scenario.copeley ?? "open" });      // saved by an older version
 }
-export async function getAdvice(s: Scenario): Promise<Advice[]> {
-  return DEMO ? ((await recorded()).advice[fingerprint(s)] ?? []) : send("/api/advice", s);
+export async function getAdvice(s: Scenario, progress?: Progress): Promise<Advice> {
+  if (!DEMO) return send("/api/advice", s);
+  return (await recorded()).advice[fingerprint(s)] ?? engine<Advice>("advice", { scenario: s }, progress);
 }
 export async function ask(text: string, minute: number, s: Scenario, near: string | null): Promise<Answer> {
-  if (!DEMO) return send("/api/ask", { text, minute: Math.round(minute), day_type: s.day_type, weekend: s.weekend, near });
-  const hit = (await recorded()).asks[text.trim()];
-  if (!hit) throw new Error("This preview only has answers to the suggested questions. Start the full app to ask your own.");
-  return hit;
+  const today = { day_type: s.day_type, weekend: s.weekend };
+  if (!DEMO) return send("/api/ask", { text, minute: Math.round(minute), ...today, near, scenario: s });
+  return engine<Answer>("ask", { text, minute: Math.round(minute), today, near, scenario: s });
+}
+/** Put the plan into words. The simulator supplies every number. */
+export async function explain(result: Result, advice: Advice): Promise<{ answer: string; by: string }> {
+  if (!DEMO) return send("/api/brief", result.scenario);
+  const { walk: _w, road_load: _r, agents: _a, occupancy: _o, ...light } = result;
+  return engine("brief", { result: light, advice });
 }
 export async function getGraph(id: string): Promise<GraphNode | null> {
   return DEMO ? ((await recorded()).graph[id] ?? null) : send(`/api/graph/${encodeURIComponent(id)}`);

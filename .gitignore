@@ -10,3 +10,4 @@ __pycache__/
 backend/.cache/
 data/demo/
 web/dist-demo/
+data/engine/

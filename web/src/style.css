@@ -74,11 +74,19 @@ input[type=checkbox] { accent-color: var(--navy); width: 16px; height: 16px; mar
 details { font-size: 14px; } summary { cursor: pointer; font-weight: 600; } details ul { margin-top: 8px; }
 .panel footer { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; color: var(--soft); display: grid; gap: 6px; }
 
-.editor > label, .editor .row > label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
+.editor > label, .editor .row > label, .game > label, .game .row > label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
 .row { display: flex; gap: 10px; } .row > label { flex: 1; }
 .editor fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; font-size: 14px; }
 .editor legend { font-weight: 600; padding: 0 0 6px; }
 .editor fieldset label { display: flex; gap: 8px; align-items: center; min-height: 26px; }
+.game { display: grid; gap: 12px; } .game button { min-height: 44px; }
+.plan { display: grid; gap: 12px; background: #eef2f9; border-radius: 8px; padding: 14px; }
+.plan h3 { margin: 0; } .plan .reply { background: var(--paper); }
+.swing { color: var(--soft); } .swing b { font-size: 26px; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; } .swing b + b { color: #1c6b3c; }
+.steps { display: grid; gap: 10px; } .steps li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; } .steps p { font-weight: 600; } .steps b { color: #1c6b3c; white-space: nowrap; } .steps span { font-size: 14px; color: var(--soft); }
+.order { display: grid; gap: 6px; font-size: 14px; } .order li { display: grid; grid-template-columns: 70px 1fr; gap: 8px; } .order .link { font-variant-numeric: tabular-nums; }
+.lots { display: grid; gap: 9px; font-size: 14px; } .lots li { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; } .lots b { font-weight: 600; } .lots b + b { font-weight: 500; color: var(--soft); } .lots span { grid-column: 1 / -1; color: var(--soft); }
+.more { border-top: 1px solid var(--line); padding-top: 14px; } .more[open] { display: grid; gap: 12px; } .more .presets { margin: 12px 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chips button { font-size: 13px; padding: 5px 9px; }
 
 .layers { grid-area: 1 / 2 / 2 / 3; align-self: start; justify-self: start; margin: 14px; background: var(--paper); border-radius: 8px; padding: 8px 14px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; box-shadow: 0 1px 6px #0002; z-index: 2; }

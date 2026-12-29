@@ -52,6 +52,7 @@ class PostgresStore:
         with self.pool.connection() as db:
             db.execute("select pg_advisory_xact_lock(7201)")      # several servers may start at once
             db.execute(files("grounds").joinpath("schema.sql").read_text())
+            db.execute("delete from scenario_run where last_used < now() - interval '30 days'")
 
     def get(self, key):
         with self.pool.connection() as db:

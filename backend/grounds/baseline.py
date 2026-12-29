@@ -149,7 +149,7 @@ def affinity(closed: dict, other: dict) -> float:
 
 def ordinary_day(campus: Campus, s: Scenario) -> Day:
     """A full day without an event. Cached, because many scenarios share one."""
-    base = s.model_copy(update={"event": None, "measures": [], "title": ""})
+    base = s.model_copy(update={"event": None, "measures": [], "copeley": "open", "title": ""})
     return _day(base.model_dump_json())
 
 

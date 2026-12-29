@@ -1,6 +1,6 @@
 """Turn raw map layers plus hand-curated facts into the campus dataset.
 
-Reads   data/raw/*.parquet and data/curated/campus.yaml
+Reads   data/raw/*.parquet and data/curated/*
 Writes  data/campus/campus.json      what the simulation needs
         web/public/basemap.json      what the 3D map draws
 
@@ -27,6 +27,7 @@ from shapely.strtree import STRtree
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"
 CURATED = yaml.safe_load((ROOT / "data/curated/campus.yaml").read_text())
+JPJ = yaml.safe_load((ROOT / "data/curated/jpj.yaml").read_text())
 BOX = shapely.box(-78.5300, 38.0215, -78.4890, 38.0560)
 
 # A local flat projection. Over 4 km the error is centimetres.
@@ -254,7 +255,26 @@ def build_parking(infra: list[dict], stadium, campus_points: STRtree) -> list[di
                      "source": published["source"] if published else None,
                      "gameday": gameday or "closed", "rings": [coords(p.exterior) for p in shapely.get_parts(row["geom"])]})
         used.append(row["geom"])
+    for x in JPJ["new_lots"]:
+        w, h = x["size"][0] / 2 / MX, x["size"][1] / 2 / MY
+        ring = shapely.box(x["lon"] - w, x["lat"] - h, x["lon"] + w, x["lat"] + h).exterior
+        lots.append({"name": x["name"], "lon": x["lon"], "lat": x["lat"], "spaces": x["spaces"], "garage": True, "basis": "published",
+                     "source": x["source"], "gameday": "unknown", "rings": [coords(ring)]})
     return lots
+
+
+def build_jpj(lots: list[dict], edges: list[dict], nodes: list) -> dict:
+    """What a JPJ game changes, with names turned into the ids the simulation uses."""
+    ids = {l["name"]: l["id"] for l in lots}
+    south = JPJ["closure"]["south_of"]
+    closure = [i for i, e in enumerate(edges) if e["drive"] and e["name"] == JPJ["closure"]["road"] and max(nodes[e["a"]][1], nodes[e["b"]][1]) < south]
+    assert closure, "Copeley Road closure not found on the map"
+    games = [{"date": str(g["date"]), "opponent": g["opponent"], "start": g["start"], "expected": g["expected"], "weekend": g["date"].weekday() > 4,
+              "day_type": g.get("day_type", "academic"), "copeley": g.get("copeley", "open"), "tentative": g.get("tentative", False)} for g in JPJ["games"]]
+    shuttle = JPJ["shuttle"]
+    return {"venue_id": JPJ["venue"], "source": JPJ["source"], "lots": {ids[n]: s for n, s in JPJ["lots"].items()},
+            "lots_open": JPJ["lots_open_minutes_before"], "overflow": [ids[n] for n in JPJ["overflow"]], "copeley_edges": closure, "games": games,
+            "shuttle": {"name": shuttle["name"], "lots": [ids[n] for n in shuttle["lots"]], "starts": shuttle["starts_minutes_before"], "buses": shuttle["buses"]}}
 
 
 def main() -> None:
@@ -313,9 +333,13 @@ def main() -> None:
                   "walk": e["walk"], "drive": e["drive"], "oneway": e["oneway"], "crossing": e["crossing"],
                   "width": WIDTH.get(e["cls"], 2.0), "cap": ROAD_CAP.get(e["cls"], 0), "kmh": ROAD_KMH.get(e["cls"], 0),
                   "path": coords(e["line"])} for e in edges]
+    jpj = build_jpj(lots, out_edges, nodes)
+    for lot in lots:
+        lot["name"] = JPJ["labels"].get(lot["name"], lot["name"])       # ids are already set, so saved links still work
     campus = {"source": "Overture Maps 2026-12-16.0 (includes OpenStreetMap data, ODbL)", "nodes": nodes, "edges": out_edges,
               "buildings": buildings, "parking": [{k: v for k, v in l.items() if k != "rings"} for l in lots],
-              "stops": stops, "routes": routes, "food": eats, "gateways": CURATED["gateways"]}
+              "stops": stops, "routes": routes, "food": eats, "gateways": CURATED["gateways"],
+              "jpj": jpj}
     (ROOT / "data/campus/campus.json").write_text(json.dumps(campus, separators=(",", ":")))
 
     modelled = {b["overture_id"]: b["id"] for b in buildings}

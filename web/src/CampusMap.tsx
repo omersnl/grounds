@@ -2,7 +2,7 @@ import { AmbientLight, DirectionalLight, FlyToInterpolator, LightingEffect, type
 import { TripsLayer } from "@deck.gl/geo-layers";
 import { PathLayer, ScatterplotLayer, SolidPolygonLayer, TextLayer } from "@deck.gl/layers";
 import DeckGL from "@deck.gl/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Base, Building, Campus, Hotspot, LiveBus, Place, Result } from "./types";
 import { clock, daylight, hex, mix, ramp, runs, unpack, type RGB, type XY } from "./util";
 
@@ -30,9 +30,10 @@ type Props = {
 };
 
 export default function CampusMap({ campus, base, network, result, minute, layers, selected, target, places, hotspots, liveBuses, onPick }: Props) {
-  const [view, setView] = useState<MapViewState>(HOME);
+  const [view, setView] = useState<MapViewState>(() => target ? { ...HOME, longitude: target.lon, latitude: target.lat, zoom: target.zoom ?? 15.8 } : HOME);
+  const opened = useRef(target);                            // already in view, no need to fly there
   useEffect(() => {
-    if (target) setView((v) => ({ ...v, longitude: target.lon, latitude: target.lat, zoom: target.zoom ?? Math.max(v.zoom, 15.8), transitionDuration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900, transitionInterpolator: new FlyToInterpolator() }));
+    if (target && target !== opened.current) setView((v) => ({ ...v, longitude: target.lon, latitude: target.lat, zoom: target.zoom ?? Math.max(v.zoom, 15.8), transitionDuration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900, transitionInterpolator: new FlyToInterpolator() }));
   }, [target]);
 
   const sun = Math.round(daylight(minute) * 8) / 8;           // steps, so geometry colours aren't rebuilt every tick

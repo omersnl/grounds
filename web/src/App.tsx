@@ -1,21 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DEMO, ask, getAdvice, loadBase, loadBuses, loadCampus, loadNetwork, openScenario, runScenario } from "./api";
+import { DEMO, ask, explain, fingerprint, getAdvice, loadBase, loadBuses, loadCampus, loadNetwork, openScenario, runScenario } from "./api";
 import CampusMap, { type Layers, type Target } from "./CampusMap";
 import Editor from "./Editor";
+import GameForm from "./GameForm";
+import { startEngine } from "./engine";
 import Inspector from "./Inspector";
+import Plan from "./Plan";
 import Results from "./Results";
 import Timeline from "./Timeline";
-import type { Advice, Base, Campus, LiveBus, Place, Result, Scenario } from "./types";
-import { PLAIN, PRESETS, QUESTIONS, sameScenario } from "./util";
+import type { Advice, Base, Campus, EngineState, LiveBus, Place, Result, Scenario } from "./types";
+import { JPJ, PLAIN, PRESETS, QUESTIONS, bare, fromGame, nextGame, sameScenario } from "./util";
 
 const LAYERS: [keyof Layers, string][] = [["buildings", "Building fullness"], ["walking", "People walking"], ["traffic", "Traffic"], ["parking", "Parking"], ["buses", "Bus lines"],
-  // The recorded preview has no server to ask.
+  // The demo has no server to ask.
   ...(DEMO ? [] : [["live", "Buses right now"] as [keyof Layers, string]])];
+
+/** Keep a readable name when a question changed the game on screen. */
+const titled = (s: Scenario) => s.event?.venue_id !== JPJ ? s.title : s.event.name === "Event" ? "Your game at JPJ" : s.event.name;
 
 export default function App() {
   const [data, setData] = useState<{ campus: Campus; base: Base; network: number[][] } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
-  const [advice, setAdvice] = useState<Advice[] | null>(null);
+  const [advice, setAdvice] = useState<{ for: string; found: Advice | null; failed?: boolean } | null>(null);
+  const [progress, setProgress] = useState<{ done: number; note: string } | null>(null);
+  const [brief, setBrief] = useState<{ text: string; by: string } | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [sim, setSim] = useState<EngineState>({ share: 0, ready: false, broken: false });
   const [minute, setMinute] = useState(840);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState<string | null>("Loading Grounds");
@@ -28,23 +38,27 @@ export default function App() {
   const [editing, setEditing] = useState(false);
   const [layers, setLayers] = useState<Layers>({ buildings: true, walking: true, traffic: false, buses: false, parking: false, live: false });
   const [liveBuses, setLiveBuses] = useState<LiveBus[] | null>([]);      // null when the tracker is down
+  const planned = useRef("");                              // which game the plan on screen is for
   const turn = useRef(0);                                  // ignore answers to questions we've moved on from
 
   const fly = useCallback((p: { lon: number; lat: number }, zoom?: number) => setTarget({ lon: p.lon, lat: p.lat, zoom, at: Date.now() }), []);
 
   const show = useCallback((r: Result, campus: Campus) => {
     setResult(r);
-    setAdvice(null);
     setPlaces([]);
     const e = r.scenario.event;
     if (e) {
       const v = campus.buildings.find((b) => b.id === e.venue_id)!;
-      setMinute(e.start - 75);
-      setLayers((l) => ({ ...l, walking: true, parking: e.attendees > 2500 }));
+      setMinute(e.attendees >= 2500 && r.hotspots[0] ? r.hotspots[0].minute : e.start - 45);      // open on the worst moment
+      setLayers((l) => ({ ...l, walking: true, parking: e.attendees >= 2500, traffic: e.attendees >= 2500 }));
       fly(v, e.attendees > 2500 ? 15.1 : 16);
-      if (e.attendees >= 2500) {
-        const mine = turn.current;
-        getAdvice(r.scenario).then((a) => mine === turn.current && setAdvice(a), () => mine === turn.current && setAdvice([]));
+      // The plan belongs to the game without any measures, so trying one out doesn't start the search again.
+      const base = bare(r.scenario), key = fingerprint(base);
+      if (e.attendees >= 2500 && planned.current !== key) {
+        planned.current = key;
+        setAdvice({ for: key, found: null }); setProgress(null); setBrief(null); setWriting(false);
+        const mine = () => planned.current === key;
+        getAdvice(base, (done, note) => mine() && setProgress({ done, note })).then((found) => mine() && setAdvice({ for: key, found }), () => mine() && setAdvice({ for: key, found: null, failed: true }));
       }
     } else if (r.scenario.closed_buildings.length) {
       fly(campus.buildings.find((b) => b.id === r.scenario.closed_buildings[0])!, 15.8);
@@ -65,9 +79,10 @@ export default function App() {
     work("Loading Grounds", async () => {
       const [campus, base, network] = await Promise.all([loadCampus(), loadBase(), loadNetwork()]);
       const shared = DEMO ? null : new URLSearchParams(location.search).get("s");
-      const first = shared ? await openScenario(shared).catch(() => runScenario(PLAIN)) : await runScenario(DEMO ? PRESETS[0].scenario : PLAIN);
+      const first = shared ? await openScenario(shared).catch(() => runScenario(fromGame(nextGame(campus.games)))) : await runScenario(fromGame(nextGame(campus.games)));
       setData({ campus, base, network });
       show(first, campus);
+      if (DEMO) startEngine(setSim);                       // after the first picture, so it never holds that up
     });
   }, [work, show]);
 
@@ -85,7 +100,7 @@ export default function App() {
       const a = await ask(text, minute, result.scenario, selected);
       if (mine !== turn.current) return;
       const scenario = a.actions.filter((x) => x.type === "scenario").at(-1);
-      if (scenario) show({ ...(DEMO ? await runScenario(scenario.scenario) : await openScenario(scenario.id)), scenario: scenario.scenario }, data.campus);
+      if (scenario) show({ ...(DEMO ? await runScenario(scenario.scenario) : await openScenario(scenario.id)), scenario: { ...scenario.scenario, title: titled(scenario.scenario) } }, data.campus);
       setReply({ text: a.answer, by: a.by });
       const last = a.actions.at(-1);
       if (last?.type === "places" && last.places.length) { setPlaces(last.places); setMinute(last.minute); fly(last.places[0], 15.6); }
@@ -96,6 +111,17 @@ export default function App() {
         if (b) fly(b, 16.2);
       }
     });
+  };
+
+  const onExplain = () => {
+    if (!advice?.found || !result) return;
+    const key = planned.current, mine = () => planned.current === key;
+    setWriting(true); setBrief(null);
+    (async () => {
+      const base = result.scenario.measures.length ? await runScenario(bare(result.scenario)) : result;
+      const b = await explain(base, advice.found!);
+      if (mine()) setBrief({ text: b.answer, by: b.by });
+    })().catch((e) => mine() && setError(e instanceof Error ? e.message : "That didn't work. Try again.")).finally(() => mine() && setWriting(false));
   };
 
   useEffect(() => {
@@ -131,6 +157,21 @@ export default function App() {
   const building = useMemo(() => data?.campus.buildings.find((b) => b.id === selected) ?? null, [data, selected]);
 
   if (!data || !result) return <div className="splash"><h1>Grounds</h1><p role="status">{error ?? "Loading the campus…"}</p></div>;
+  const askBox = <>
+        <form className="ask" onSubmit={(e) => { e.preventDefault(); submit(question); }}>
+          <label htmlFor="ask">Ask about this game, or anything on Grounds</label>
+          <textarea id="ask" rows={2} maxLength={500} value={question} placeholder="What if 9,000 people come?" onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(question); } }} />
+          <button className="primary" disabled={!!busy || !question.trim()}>Ask</button>
+        </form>
+        {reply ? (
+          <div className="reply" aria-live="polite"><p>{reply.text}</p>{reply.by && <p className="note">{reply.by === "claude" ? "Answered by AI, using the simulator for every number." : "Answered by the app's built-in rules."}</p>}
+            {places.length > 0 && <ol>{places.map((p) => <li key={p.id}><button className="link" onClick={() => { fly(p, 16.4); setSelected(p.id); }}>{p.name}</button> <span>{p.note}</span></li>)}</ol>}
+            <button className="link" onClick={() => { setReply(null); setPlaces([]); }}>Clear answer</button></div>
+        ) : (
+          <ul className="tries">{QUESTIONS.map((q) => <li key={q}><button className="link" title={q} disabled={!!busy} onClick={() => { setQuestion(q); submit(q); }}>{q}</button></li>)}</ul>
+        )}
+  </>;
   return (
     <div className="app">
       <div className="map" aria-label="3D map of the University of Virginia">
@@ -139,28 +180,21 @@ export default function App() {
       <aside className="panel">
         <header>
           <h1>Grounds</h1>
-          <p>What UVA's campus does through the day, and what happens if something changes.</p>
+          <p>Pick a UVA basketball game. See where parking, traffic and crowds jam up, and what would help.</p>
         </header>
-        <form className="ask" onSubmit={(e) => { e.preventDefault(); submit(question); }}>
-          <label htmlFor="ask">Ask about campus</label>
-          <textarea id="ask" rows={2} maxLength={500} value={question} placeholder="Where can I study near food?" onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(question); } }} />
-          <button className="primary" disabled={!!busy || !question.trim()}>Ask</button>
-        </form>
-        {reply ? (
-          <div className="reply" role="status"><p>{reply.text}</p>
-            {places.length > 0 && <ol>{places.map((p) => <li key={p.id}><button className="link" onClick={() => { fly(p, 16.4); setSelected(p.id); }}>{p.name}</button> <span>{p.note}</span></li>)}</ol>}
-            <button className="link" onClick={() => { setReply(null); setPlaces([]); }}>Clear answer</button></div>
-        ) : (
-          <ul className="tries">{QUESTIONS.map((q) => <li key={q}><button className="link" title={q} disabled={!!busy} onClick={() => { setQuestion(q); submit(q); }}>{q}</button></li>)}</ul>
-        )}
-        <div className="presets" role="group" aria-label="Ready-made scenarios">
-          {PRESETS.map((p) => <button key={p.label} disabled={!!busy} aria-pressed={sameScenario(p.scenario, result.scenario)} onClick={() => { setReply(null); run(p.scenario); }}>{p.label}</button>)}
-        </div>
+        <GameForm games={data.campus.games} shown={result.scenario} busy={!!busy} onRun={(s) => { setReply(null); run(s); }} />
+        {DEMO && !sim.ready && <p className="note" role="status">{sim.broken ? "The simulator isn't running here, so only the scheduled games work." : sim.share < 1 ? `Scheduled games are ready. Loading the simulator so you can change them: ${Math.round(sim.share * 100)}%` : "Scheduled games are ready. Starting the simulator…"}</p>}
         {error && <p className="error" role="alert">{error}</p>}
         {editing ? <Editor campus={data.campus} start={result.scenario} busy={!!busy} onRun={run} onCancel={() => setEditing(false)} />
-          : <Results campus={data.campus} result={result} advice={advice} busy={!!busy} onEdit={() => setEditing(true)} onRun={run}
+          : <Results campus={data.campus} result={result} busy={!!busy} onTime={(m) => { setPlaying(false); setMinute(m); }}
+              plan={<Plan result={result} advice={advice?.found ?? null} waiting={!!advice?.failed} progress={progress} busy={!!busy} brief={brief} writing={writing} onRun={run} onExplain={onExplain} />} askBox={askBox} onEdit={() => setEditing(true)} onRun={run}
               onSpot={(h) => { setMinute(h.minute); setPlaying(false); fly(h, 16.8); }} />}
+        <details className="more"><summary>Other things to simulate</summary>
+          <div className="presets" role="group" aria-label="Ready-made scenarios">
+            {PRESETS.map((p) => <button key={p.label} disabled={!!busy} aria-pressed={sameScenario(p.scenario, result.scenario)} onClick={() => { setReply(null); run(p.scenario); }}>{p.label}</button>)}
+          </div>
+          <button disabled={!!busy} onClick={() => setEditing(true)}>Build your own scenario</button>
+        </details>
         <footer>
           <p>An independent student project, not run by or affiliated with UVA. Crowd numbers are model estimates, never live counts.</p>
           <p>Map data © Overture Maps Foundation and OpenStreetMap contributors.</p>

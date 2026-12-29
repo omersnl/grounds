@@ -8,14 +8,27 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DayType = Literal["academic", "exam", "recess"]
-Measure = Literal["extra_shuttles", "open_streets", "open_lots", "stagger_exit"]
+Copeley = Literal["open", "one_way", "closed"]
+Measure = Literal["extra_shuttles", "open_streets", "open_lots", "stagger_exit", "early_doors", "copeley_one_way"]
 
 MEASURES: dict[str, str] = {
     "extra_shuttles": "Double the park-and-ride shuttles",
     "open_streets": "Close the streets beside the venue to cars and give them to walkers",
     "open_lots": "Open the campus lots that normally stay closed on event days",
     "stagger_exit": "Hold part of the crowd with a 30 minute post-event program",
+    "early_doors": "Open lots and doors 30 minutes sooner, with a reason to come early",
+    "copeley_one_way": "Reopen Copeley Road one way around the game",
 }
+NEEDS: dict[str, str] = {
+    "extra_shuttles": "As many buses and drivers again, for about four hours",
+    "open_streets": "Barriers, officers and a detour for anyone parked inside",
+    "open_lots": "Signs, attendants and notice to permit holders",
+    "stagger_exit": "Something worth staying for, such as player autographs or a concert",
+    "early_doors": "Arena and lot staff in 30 minutes sooner, plus an offer for early fans",
+    "copeley_one_way": "Agreement from the road works crew and officers at both ends",
+}
+JPJ = "john-paul-jones-arena"
+BIG = 2500                                   # below this an event is just a busy room
 
 
 class Strict(BaseModel):
@@ -44,7 +57,8 @@ class Scenario(Strict):
     event: Event | None = None
     closed_buildings: list[str] = Field(default_factory=list, max_length=10)
     suspended_routes: list[str] = Field(default_factory=list, max_length=6)
-    measures: list[Measure] = Field(default_factory=list, max_length=4)
+    measures: list[Measure] = Field(default_factory=list, max_length=6)
+    copeley: Copeley = Field("open", description="Copeley Road between Ivy Road and JPJ. Closed daily until January 20, 2027, and one way around some games")
 
     @model_validator(mode="after")
     def tidy(self):
@@ -64,3 +78,8 @@ class Scenario(Strict):
 def clock(minute: float) -> str:
     m = int(round(minute)) % 1440
     return f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
+
+
+def the(place: str) -> str:
+    """Paths without a name of their own read better as "the sidewalk on Massie Road"."""
+    return f"the {place[0].lower()}{place[1:]}" if place.startswith(("Sidewalk", "Path", "Steps", "Crossing", "Drive")) else place

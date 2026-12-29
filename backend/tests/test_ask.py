@@ -8,6 +8,7 @@ import os
 import pytest
 
 from grounds.agent import claude, rules
+from grounds.agent.prompt import tool_list
 from grounds.campus import get_campus
 
 WEEKDAY = {"day_type": "academic", "weekend": False}
@@ -18,12 +19,23 @@ CASES = [
      "run_scenario", {"weekend": True, "event.venue_id": "scott-stadium", "event.attendees": 45_000}),
     ("What would happen if Alderman Library closed during finals week?", "run_scenario", {"day_type": "exam", "closed_buildings": ["shannon-library"]}),
     ("What if there was a major snowstorm?", "run_scenario", {"weather.kind": "snow"}),
-    ("A sold-out basketball game at JPJ at 7pm", "run_scenario", {"event.venue_id": "john-paul-jones-arena", "event.attendees": 14_000, "event.start": 1140}),
+    ("A sold-out basketball game at JPJ at 7pm", "run_scenario", {"event.venue_id": "john-paul-jones-arena", "event.attendees": 14_623, "event.start": 1140}),
     ("What happens if the Gold Line is suspended?", "run_scenario", {"suspended_routes": ["gold"]}),
     ("Where should I study right now if I want somewhere quiet, within a 10-minute walk, with food nearby?", "study_spots", {"quiet": True, "max_walk_minutes": 10}),
     ("Find the optimal location for a Turkish Student Association event expecting 150 attendees, considering transportation, competing events, and available venues.", "rank_venues", {"attendees": 150}),
     ("How busy is Clemons at 9pm?", "how_busy", {"building_id": "clemons-library", "minute": 1260}),
     ("How long is the walk from the Rotunda to O-Hill?", "walk_time", {"from_building_id": "rotunda", "to_building_id": "observatory-hill-dining"}),
+]
+
+
+FOLLOW_UPS = [     # asked with the Louisville game on screen
+    ("Where should I park without a pass?", "where_to_park", {"event.attendees": 13_000, "event.start": 1140}),
+    ("Which lot should I use for the Duke game?", "where_to_park", {"event.attendees": 14_623, "event.start": 1080, "weekend": True}),
+    ("What would help the most?", "recommend_plan", {"event.attendees": 13_000}),
+    ("What if it rains starting at 5 PM?", "run_scenario", {"event.start": 1140, "weather.kind": "rain", "weather.start": 1020}),
+    ("What if Copeley Road is closed?", "run_scenario", {"copeley": "closed"}),
+    ("What if 9,000 people come?", "run_scenario", {"event.attendees": 9_000}),
+    ("How busy is Clemons at 9pm?", "how_busy", {"building_id": "clemons-library"}),
 ]
 
 
@@ -38,6 +50,22 @@ def test_rules(question, tool, expected):
     name, args = rules.parse(question, 840, WEEKDAY)
     assert name == tool
     assert {k: dig(args, k) for k in expected} == expected
+
+
+@pytest.mark.parametrize("question,tool,expected", FOLLOW_UPS)
+def test_follow_ups_change_the_game_on_screen(question, tool, expected, jpj):
+    name, args = rules.parse(question, 840, WEEKDAY, jpj)
+    assert name == tool
+    assert {k: dig(args, k) for k in expected} == expected
+
+
+def test_parking_answer_names_a_lot_the_reader_can_use(service, jpj):
+    text = rules.answer("Where should I park?", get_campus().building["rotunda"], 840, WEEKDAY, service, jpj)["answer"]
+    assert "Garage" in text and "forecast" in text
+
+
+def test_tool_schemas_stand_alone():
+    assert "$ref" not in str(tool_list())
 
 
 def test_rules_admit_defeat(service):

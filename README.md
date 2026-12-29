@@ -1,6 +1,8 @@
 # Grounds
 
-A 3D simulation of the University of Virginia. Move through the day to see how full buildings get and where people walk, then change something: a football game in the rain, a closed library, a suspended bus line. The model works out what happens and which fixes would help. You can also just ask in plain English.
+A game day simulator for the University of Virginia. Pick a basketball game at John Paul Jones Arena and it estimates parking, traffic and crowds on a 3D map, then tests what would help and recommends a plan. Change the crowd, tipoff, weather or road works, or ask a question such as "where should I park without a pass?"
+
+It also handles football games, closed buildings, suspended bus lines and storms.
 
 **Everything about crowds is a model estimate, not a live count.** UVA does not publish occupancy. The map, bus stops and paths are real; [what's real and what's estimated](#whats-real-and-whats-estimated) lists the rest. This is an independent student project, not affiliated with UVA.
 
@@ -20,6 +22,8 @@ uvicorn grounds.api:app --app-dir backend
 ```
 
 For live reload, run `npm run dev` in `web/` alongside the API.
+
+To build the version that needs no server, see the top of `pipeline/record_demo.py`. The `demo` workflow builds it and puts it on GitHub Pages.
 
 Questions work out of the box with a small rule parser. To let Claude answer them, set `ANTHROPIC_API_KEY` before starting. It uses `claude-opus-5-6`, which needs 30-day data retention; set `GROUNDS_MODEL` to change it.
 
@@ -47,10 +51,20 @@ Overture Maps ─► pipeline/ ─► campus.json ─► backend/ (FastAPI) ─�
 | `backend/grounds/campus.py` | Path and road networks, shortest paths |
 | `backend/grounds/baseline.py` | An ordinary day: occupancy, trips, buses |
 | `backend/grounds/simulate.py` | Events: parking, walking, shuttles, traffic, fixes |
+| `data/curated/jpj.yaml` | JPJ game day rules: lots, passes, shuttle, road works, remaining games |
+| `web/engine/` | Runs the same Python model inside the browser for the server-free demo |
 | `backend/grounds/live.py` | Live bus positions, the one observed layer |
 | `backend/grounds/places.py` | Study spots, venue ranking, knowledge graph |
 | `backend/grounds/agent/` | Claude tool loop and the rule-based fallback |
 | `backend/tests/` | Model sanity checks, API tests, question evaluation set |
+
+## How a plan is chosen
+
+1. Simulate the game as it stands and add up **minutes lost per person**: walking in crowds, waiting for shuttles, leaving lots, sitting in traffic and hunting for a space.
+2. Simulate each measure on its own, with the same random draws, so any difference comes from the measure.
+3. Keep the best one, then try adding each of the others to it. Stop at three, or when the next saves under 5%.
+
+This finds a good plan in about 15 runs instead of trying every combination. It can miss a pair that only works together.
 
 ## What's real and what's estimated
 
@@ -59,7 +73,8 @@ Overture Maps ─► pipeline/ ─► campus.json ─► backend/ (FastAPI) ─�
 | Buildings, paths, roads, stops, lots ([Overture Maps](https://overturemaps.org), includes OpenStreetMap) | How full buildings are |
 | Bus paths, stops and running times ([UVA's bus tracker](https://uva.transloc.com)), and frequency ([UVA Transit](https://parking.virginia.edu/transitroutes)) | Purple Line frequency |
 | Scott Stadium, Shannon Library and Emmet/Ivy Garage capacity | Every other capacity, from mapped area |
-| Game-day lots and shuttle routes ([Virginia Athletics](https://virginiasports.com/football-gameday-parking)) | Shuttle fleet size, how people travel, where cars come from |
+| JPJ capacity, which lots need passes, and the game schedule (sources in `data/curated/jpj.yaml`) | Attendance at games not yet played |
+| Football game-day lots and shuttle routes ([Virginia Athletics](https://virginiasports.com/football-gameday-parking)) | Shuttle fleet size, how people travel, where cars come from |
 
 One outside check so far: the model puts about 37,000 people on Grounds on a weekday morning, and [UVA's 2019 transport plan](https://officearchitect.virginia.edu/sites/officearchitect/files/2021-01/UVATPPlan2019.pdf) counts about 38,300. Bus ridership is tuned to match the 10,100 riders a day [UVA counted in 2024](https://staffsenate.virginia.edu/sites/g/files/jsddwu1001/files/2024-10/P&T%20101%20OCT%202024.pdf), so that match is not evidence the model is right. Crowd and traffic forecasts have not been compared with a real game.
 

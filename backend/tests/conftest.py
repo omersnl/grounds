@@ -32,3 +32,13 @@ def game():
 @pytest.fixture(scope="session")
 def game_result(game):
     return simulate(game)
+
+
+@pytest.fixture(scope="session")
+def jpj():
+    return Scenario(title="Louisville", event={"venue_id": "john-paul-jones-arena", "attendees": 13_000, "start": 1140, "duration": 130})
+
+
+@pytest.fixture(scope="session")
+def jpj_result(jpj):
+    return simulate(jpj)
