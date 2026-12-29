@@ -1,6 +1,6 @@
 # Grounds
 
-A game day simulator for the University of Virginia. Pick a basketball game at John Paul Jones Arena and it estimates parking, traffic and crowds on a 3D map, then tests what would help and recommends a plan. Change the crowd, tipoff, weather or road works, or ask a question such as "where should I park without a pass?"
+A game day simulator for the University of Virginia. Pick a basketball game at John Paul Jones Arena and it estimates parking, traffic and crowds on a 3D map and says what to do about it. Choose who you are first: a fan gets advice on where to park and when to arrive and leave, while UVA staff get changes to how the event is run, each one simulated so you can see on the map what gets better or worse. Change the crowd, tipoff, weather or road works, or ask a question such as "where should I park without a pass?"
 
 It also handles football games, closed buildings, suspended bus lines and storms.
 

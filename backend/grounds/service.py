@@ -12,7 +12,7 @@ from .scenario import Scenario
 from .simulate import recommend, simulate
 from .store import Store, make_store
 
-MODEL = "3"                                   # bump when simulation results should change
+MODEL = "4"                                   # bump when simulation results should change
 _data_tag = hashlib.sha256(DATA.read_bytes()).hexdigest()[:6]
 
 

@@ -1,4 +1,4 @@
-import type { Game, Route, Scenario } from "./types";
+import type { Game, Role, Route, Scenario } from "./types";
 
 export type XY = [number, number];
 /** Undo the pipeline's delta encoding. */
@@ -22,12 +22,6 @@ export function ramp(stops: RGB[], t: number): RGB {
   return mix(stops[Math.floor(x)], stops[Math.floor(x) + 1], x % 1);
 }
 
-/** 0 at night, 1 in daylight, with an hour of dusk and dawn. */
-export function daylight(minute: number): number {
-  const h = (minute / 60) % 24;
-  return Math.max(0, Math.min(1, h < 12 ? h - 6.2 : 19.6 - h));
-}
-
 export const PLAIN: Scenario = {
   title: "An ordinary weekday", day_type: "academic", weekend: false, weather: { kind: "clear", start: 0, end: 1560 },
   event: null, closed_buildings: [], suspended_routes: [], measures: [], copeley: "open",
@@ -41,12 +35,11 @@ export const PRESETS: { label: string; scenario: Scenario }[] = [
   { label: "Ordinary weekday", scenario: PLAIN },
 ];
 export const JPJ = "john-paul-jones-arena";
-export const QUESTIONS = [
-  "Where should I park without a pass?",
-  "What would help the most?",
-  "What if it rains starting at 5 PM?",
-  "What if Copeley Road is fully closed?",
-];
+/** The recorder saves the first list, so it works where the simulator can't run. Keep in step with pipeline/record_demo.py. */
+export const QUESTIONS: Record<Role, { recorded: string[]; live: string[] }> = {
+  fan: { recorded: ["Where should I park without a pass?", "When should I leave to beat the crowd?", "Find a quiet place to study near food"], live: ["What if it rains starting at 5 PM?"] },
+  staff: { recorded: ["What would help the most?", "How busy is Clemons at 9 PM?"], live: ["What if it rains starting at 5 PM?", "What if Copeley Road is fully closed?"] },
+};
 /** A scheduled game as a scenario, with the crowd that game is likely to draw. */
 export function fromGame(g: Game): Scenario {
   return { ...PLAIN, title: `${g.opponent} at JPJ`, day_type: g.day_type, weekend: g.weekend, copeley: g.copeley,
@@ -69,3 +62,5 @@ export function runs(r: Route, s: Scenario, minute: number): boolean {
   return !s.suspended_routes.includes(r.id) && r.service.some(([day, w, from, to]) => day === s.day_type && (w === "any" || w === week) && h >= from && h < to);
 }
 export const sameScenario = (a: Scenario, b: Scenario) => JSON.stringify({ ...a, title: "" }) === JSON.stringify({ ...b, title: "" });
+/** "Path by the arena" reads better mid-sentence as "the path by the arena". */
+export const the = (name: string) => /^(Sidewalk|Path|Steps|Crossing|Drive)/.test(name) ? `the ${low(name)}` : name;

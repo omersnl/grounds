@@ -80,6 +80,8 @@ def parse(question: str, minute: int, today: dict, now: Scenario | None = None) 
     fresh = re.search(r"football|basketball|concert|scott stadium|jpj|john paul jones|sold", q)
     intent = ("where_to_park" if re.search(r"\bpark(ing)?\b|\blots?\b|garage", q) and re.search(r"where|which|best|should i|closest|free", q)
               else "recommend_plan" if re.search(r"help|recommend|should (we|uva|they)|what (would|can|could) (we|uva|help|fix)|reduce|improve|plan\b|fix", q) else None)
+    if not intent and re.search(r"\bleav(e|ing)\b|\barriv|get (home|there|out|in)\b|go home|beat the|avoid", q) and (named or (shown and not fresh)):
+        intent = "run_scenario"
     if named or (shown and not fresh):
         base = named or {k: v for k, v in shown.items() if k != "title"}
         change = scene(q, clocks, n, base)
@@ -139,14 +141,16 @@ def scene(q: str, clocks: list, n: int | None, base: dict) -> dict:
     return out
 
 
-def answer(question: str, here: dict, minute: int, today: dict, service: Service, now: Scenario | None = None) -> dict:
+def answer(question: str, here: dict, minute: int, today: dict, service: Service, now: Scenario | None = None, role: str = "fan") -> dict:
     parsed = parse(question, minute, today, now)
     if not parsed:
         return {"answer": HELP, "actions": [], "tools": []}
     name, args = parsed
+    if role == "fan" and name == "recommend_plan":          # a fan can't open lots or close roads
+        name = "run_scenario"
     summary, action = call(name, args, service, here)
-    text = WORDS[name](summary)
-    if name == "run_scenario" and now and now.event and args.get("event", {}).get("venue_id") == now.event.venue_id and now.event.attendees >= BIG:
+    text = _fan(summary, question.lower()) if role == "fan" and summary.get("tips_for_fans") else WORDS[name](summary)
+    if name == "run_scenario" and now and now.event and Scenario(**args).key() != now.key() and args.get("event", {}).get("venue_id") == now.event.venue_id and now.event.attendees >= BIG:
         lost = lambda kpis: next((k["value"].removesuffix(" min") for k in kpis if k["label"] == "Lost per person"), None)
         then, before = lost(summary["headline_numbers"]), lost(service.run_dict(now)["kpis"])
         if then and before:
@@ -226,6 +230,13 @@ def _park(r):
     if pass_:
         text += f" With a pass, {pass_['name']} is closest."
     return text + " These are forecasts, and prices are not in the app."
+
+
+def _fan(r, q):
+    tips = {t["do"]: t["text"] for t in r["tips_for_fans"]}
+    one = "Leave" if re.search(r"\bleav|home|get out", q) else "Arrive" if re.search(r"\barriv|get there|get in\b", q) else None
+    text = tips.get(one) or " ".join(f"{do}: {t}" for do, t in tips.items())
+    return text + " This is a forecast from the model, not observed data."
 
 
 def _plan(r):

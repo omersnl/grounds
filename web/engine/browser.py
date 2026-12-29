@@ -30,7 +30,7 @@ def advice(a, progress):
 
 def ask(a):
     """Answer without an AI."""
-    return rules.answer(a["text"], _here(a["near"]), a["minute"], a["today"], service, Scenario.model_validate(a["scenario"])) | {"by": "rules"}
+    return rules.answer(a["text"], _here(a["near"]), a["minute"], a["today"], service, Scenario.model_validate(a["scenario"]), a["role"]) | {"by": "rules"}
 
 
 def brief(a):

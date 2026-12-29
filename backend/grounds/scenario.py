@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+Role = Literal["fan", "staff"]
 DayType = Literal["academic", "exam", "recess"]
 Copeley = Literal["open", "one_way", "closed"]
 Measure = Literal["extra_shuttles", "open_streets", "open_lots", "stagger_exit", "early_doors", "copeley_one_way"]

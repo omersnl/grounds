@@ -60,7 +60,9 @@ def test_follow_ups_change_the_game_on_screen(question, tool, expected, jpj):
 
 
 def test_a_question_about_the_game_on_screen_never_becomes_football(jpj):
-    assert rules.parse("How do I get home from the game?", 840, WEEKDAY, jpj) is None
+    _, args = rules.parse("How do I get home from the game?", 840, WEEKDAY, jpj)
+    assert args["event"]["venue_id"] == "john-paul-jones-arena"
+    assert rules.parse("Is the game any good?", 840, WEEKDAY, jpj) is None
     _, args = rules.parse("What if the Gold Line is suspended during the game?", 840, WEEKDAY, jpj)
     assert args["event"]["attendees"] == 13_000 and args["suspended_routes"] == ["gold"]
 
@@ -68,6 +70,13 @@ def test_a_question_about_the_game_on_screen_never_becomes_football(jpj):
 def test_parking_answer_names_a_lot_the_reader_can_use(service, jpj):
     text = rules.answer("Where should I park?", get_campus().building["rotunda"], 840, WEEKDAY, service, jpj)["answer"]
     assert "Garage" in text and "forecast" in text
+
+
+def test_fans_and_staff_get_different_advice(service, jpj):
+    ask = lambda role: rules.answer("What would help the most?", get_campus().building["rotunda"], 840, WEEKDAY, service, jpj, role)["answer"]
+    fan, staff = ask("fan"), ask("staff")
+    assert "Park:" in fan and "Leave:" in fan and "best single step" not in fan
+    assert "best single step" in staff
 
 
 def test_tool_schemas_stand_alone():

@@ -143,7 +143,7 @@ def digest(r: dict) -> dict:
     out = {"kind": "forecast, not observed", "headline_numbers": r["kpis"], "notes": r["notes"],
            "bus_lines": [{k: x[k] for k in ("name", "running", "peak_load", "peak_usual", "peak_at", "riders", "riders_usual")} for x in r["routes"]]}
     if r["event"]:
-        out |= {"event": r["event"],
+        out |= {"event": r["event"], "tips_for_fans": r["tips"], "minutes_lost_per_person": r["metrics"] and r["metrics"]["lost"],
                 "crowded_paths": [{k: h[k] for k in ("name", "level", "people_per_min", "time", "queue_minutes", "phase")} for h in r["hotspots"][:5]],
                 "crowded_roads": r["roads"][:6],
                 "parking": [{k: l[k] for k in ("id", "cars", "open", "full_at", "walk_minutes", "out_minutes", "rule")} for l in r["lots"][:10]],

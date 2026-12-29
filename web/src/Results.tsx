@@ -1,9 +1,8 @@
-import type { ReactNode } from "react";
 import { DEMO } from "./api";
-import type { Campus, Hotspot, Result, Scenario } from "./types";
+import type { Campus, Hotspot, Result } from "./types";
 import { JPJ } from "./util";
 
-type Props = { campus: Campus; result: Result; plan: ReactNode; askBox: ReactNode; busy: boolean; onEdit: () => void; onRun: (s: Scenario) => void; onSpot: (h: Hotspot) => void; onTime: (m: number) => void };
+type Props = { campus: Campus; result: Result; busy: boolean; onEdit: () => void; onSpot: (h: Hotspot) => void; onTime: (m: number) => void };
 
 function Bar({ label, value, max, text, tone, mark }: { label: string; value: number; max: number; text: string; tone: string; mark?: number }) {
   return (
@@ -14,7 +13,7 @@ function Bar({ label, value, max, text, tone, mark }: { label: string; value: nu
 
 const WHO: Record<string, string> = { pass: "Pass only", paid: "Paid", free: "Free" };
 
-export default function Results({ campus, result: r, plan, askBox, busy, onEdit, onRun, onSpot, onTime }: Props) {
+export default function Results({ campus, result: r, busy, onEdit, onSpot, onTime }: Props) {
   const big = r.scenario.event && r.scenario.event.attendees >= 2500;
   const hoops = r.scenario.event?.venue_id === JPJ;
   const lots = r.lots.filter((l) => l.cars > 0).slice(0, hoops ? 10 : 6);
@@ -24,14 +23,8 @@ export default function Results({ campus, result: r, plan, askBox, busy, onEdit,
   const top = Math.max(1, ...buses.map((b) => b.peak_load));
   return (
     <section className="results">
-      <h2>{r.scenario.title}</h2>
-      <p className="tag">Forecast from a model, not observed</p>
-      <dl className="kpis">{r.kpis.map((k) => <div key={k.label}><dt>{k.label}</dt><dd>{k.value}</dd><dd>{k.detail}</dd></div>)}</dl>
+      {big && <dl className="kpis">{r.kpis.slice(1).map((k) => <div key={k.label}><dt>{k.label}</dt><dd>{k.value}</dd><dd>{k.detail}</dd></div>)}</dl>}
       {!hoops && <button onClick={onEdit} disabled={busy}>Change the scenario</button>}
-
-      {r.scenario.measures.length > 0 && <p>Includes: {r.scenario.measures.map((m) => campus.measures[m].toLowerCase()).join(", ")}. <button className="link" onClick={() => onRun({ ...r.scenario, measures: [] })}>Undo</button></p>}
-      {big && plan}
-      {askBox}
       {big && r.timeline.length > 0 && <>
         <h3>How it unfolds</h3>
         <ol className="order">{r.timeline.map((x) => <li key={x.time + x.text}><button className="link" onClick={() => onTime(x.minute)}>{x.time}</button><span>{x.text}</span></li>)}</ol>

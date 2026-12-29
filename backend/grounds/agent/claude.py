@@ -16,9 +16,9 @@ MODEL = os.environ.get("GROUNDS_MODEL", "claude-opus-5-6")
 MAX_TURNS = 6
 
 def answer(question: str, here: dict, minute: int, today: dict, service: Service, client: anthropic.Anthropic | None = None,
-           now: Scenario | None = None) -> dict:
+           now: Scenario | None = None, role: str = "fan") -> dict:
     client = client or anthropic.Anthropic(timeout=60, max_retries=2)
-    messages: list = [{"role": "user", "content": question_text(question, here, minute, today, now)}]
+    messages: list = [{"role": "user", "content": question_text(question, here, minute, today, now, role)}]
     actions, used = [], []
     for _ in range(MAX_TURNS):
         reply = client.beta.messages.create(

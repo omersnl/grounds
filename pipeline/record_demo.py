@@ -19,6 +19,9 @@ PLAIN = {"day_type": "academic", "weekend": False, "weather": {"kind": "clear", 
          "closed_buildings": [], "suspended_routes": [], "measures": [], "copeley": "open"}
 FOOTBALL = PLAIN | {"weekend": True, "weather": {"kind": "rain", "start": 1020, "end": 1560},
                     "event": {"venue_id": "scott-stadium", "attendees": 55000, "start": 1140, "duration": 210}}
+# The ones the page suggests that need no new simulation. See web/src/util.ts.
+QUESTIONS = [("fan", "Where should I park without a pass?"), ("fan", "When should I leave to beat the crowd?"), ("fan", "Find a quiet place to study near food"),
+             ("staff", "What would help the most?"), ("staff", "How busy is Clemons at 9 PM?")]
 OTHERS = [PLAIN, PLAIN | {"day_type": "exam", "closed_buildings": ["shannon-library"]},
           PLAIN | {"weather": {"kind": "snow", "start": 0, "end": 1560}}, PLAIN | {"suspended_routes": ["gold"]}]
 
@@ -27,7 +30,7 @@ def main() -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
     api = httpx.Client(base_url="http://127.0.0.1:8000", timeout=300)
-    tape: dict = {"runs": {}, "advice": {}, "graph": {}}
+    tape: dict = {"runs": {}, "advice": {}, "graph": {}, "answers": {}}
     # Must match fingerprint() in web/src/api.ts.
     key = lambda s: json.dumps(s, sort_keys=True, separators=(",", ":"))
 
@@ -51,6 +54,10 @@ def main() -> None:
         advice = tape["advice"][key(s)] = post("/api/advice", s)
         if advice["plan"]:
             record(s | {"measures": advice["plan"]["measures"]})
+        for role, q in QUESTIONS:
+            tape["answers"][f"{role}|{q}|{key(s)}"] = post("/api/ask", {"text": q, "role": role, "minute": 1080, "day_type": s["day_type"], "weekend": s["weekend"], "near": None, "scenario": s})
+        for o in advice["options"]:                                     # so trying one change is instant
+            record(s | {"measures": [o["measure"]]})
     (OUT / "campus.json").write_text(json.dumps(campus, separators=(",", ":")))
     for b in campus["buildings"]:
         if b["kind"] != "apartment":
