@@ -197,8 +197,8 @@ def brief(s: Scenario, request: Request):
         raise HTTPException(422, "Briefings are for events of 2,500 or more people.")
     if ai_ready():
         try:
-            if text := claude.brief(brief_text(result, plan)):
-                return {"answer": text, "by": "claude"}
+            if (out := claude.brief(brief_text(result, plan)))["answer"]:
+                return out | {"by": "claude"}
         except (anthropic.APIStatusError, anthropic.APIConnectionError) as err:
             log.warning("Claude unavailable, using rules: %s", type(err).__name__)
     return {"answer": rules.brief(result, plan), "by": "rules"}
