@@ -1,0 +1,62 @@
+# Basketball at John Paul Jones Arena: lots, shuttle, road works and the home schedule.
+# Checked December 29, 2026. Anything marked "assumed" is a judgement, not a published fact.
+
+venue: john-paul-jones-arena
+capacity: {value: 14623, source: "https://en.wikipedia.org/wiki/John_Paul_Jones_Arena"}
+source: "https://virginiasports.com/mens-basketball-gameday"
+
+# pass = season or single-game pass, paid = anyone can buy, free = first come. Every other lot is closed.
+lots:
+  Arena Parking Garage: pass
+  Arena Surface Parking: pass                      # West and South Lots
+  Lot by John Paul Jones Arena: pass               # assumed to be the East Lot
+  North Grounds Parking Garage: paid
+  Emmet / Ivy Parking Garage: paid
+  Central Grounds Garage: paid
+  Darden Parking Garage: free
+  Lot by Student-Faculty Center: free
+  Lot by North Grounds Recreation Center: free     # with the next one, "The Park"
+  Lot by North Grounds Recreation Center 2: free
+lots_open_minutes_before: 90
+# Names fans know, used in the app in place of the map's.
+labels:
+  Arena Parking Garage: JPJ Garage
+  Arena Surface Parking: JPJ West and South Lots
+  Lot by John Paul Jones Arena: JPJ East Lot
+  Lot by Student-Faculty Center: Law School lot
+  Lot by North Grounds Recreation Center: The Park, upper lot
+  Lot by North Grounds Recreation Center 2: The Park
+# Weekday permit lots UVA could open as overflow. Assumed; leaves out the Army school's lots next door.
+overflow: [Lot by Michie South, Lot by Parking & Transportation 2, Lot by Carruthers Hall, Lot by Lorna Sundberg International Center 2]
+
+shuttle:
+  name: The Park shuttle
+  lots: [Lot by North Grounds Recreation Center, Lot by North Grounds Recreation Center 2]
+  starts_minutes_before: 60
+  buses: 3                                         # assumed; UVA does not publish this
+
+# Opened November 2026, after the map data was drawn. Position read from the bus stop named
+# after it and its published entrances on Copeley and Massie Roads, so it is approximate.
+new_lots:
+  - {name: North Grounds Parking Garage, lon: -78.51005, lat: 38.04735, spaces: 1030, size: [75, 60],
+     source: "https://www.29news.com/2026/11/13/new-50-million-parking-garage-uvas-north-grounds-set-open-this-week/"}
+
+# Copeley Road, Ivy Road to Coogan: closed daily December 9 to January 20. UVA runs it one way
+# before and after three games.
+closure: {road: Copeley Road, south_of: 38.0447}
+
+# Expected attendance. Announced crowds at the eight 2025-26 ACC home games listed on
+# https://en.wikipedia.org/wiki/2025-26_Virginia_Cavaliers_men%27s_basketball_team averaged
+# 13,990, and five sold out. Rivals and Duke are assumed to sell out, other weekend games to
+# draw 14,000 and weekday games 13,000.
+schedule_source: "https://www.cbssports.com/college-basketball/teams/UVA/virginia-cavaliers/schedule/"
+games:
+  - {date: 2027-01-02, opponent: SMU, start: 1080, expected: 14000, day_type: recess, copeley: one_way}
+  - {date: 2027-01-13, opponent: Boston College, start: 1200, expected: 13000, day_type: recess, copeley: one_way}
+  - {date: 2027-01-27, opponent: Georgia Tech, start: 1200, expected: 13000}
+  - {date: 2027-01-30, opponent: Virginia Tech, start: 1080, expected: 14623}
+  - {date: 2027-02-06, opponent: Duke, start: 1080, expected: 14623, tentative: true}
+  - {date: 2027-02-13, opponent: Notre Dame, start: 840, expected: 14000}
+  - {date: 2027-02-15, opponent: Louisville, start: 1140, expected: 13000}
+  - {date: 2027-02-27, opponent: Florida State, start: 840, expected: 14000}
+  - {date: 2027-03-06, opponent: NC State, start: 720, expected: 14000, day_type: recess}

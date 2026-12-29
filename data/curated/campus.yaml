@@ -4,6 +4,7 @@
 
 published_capacity:
   Scott Stadium: {value: 61500, source: "https://en.wikipedia.org/wiki/Scott_Stadium"}
+  John Paul Jones Arena: {value: 14623, source: "https://en.wikipedia.org/wiki/John_Paul_Jones_Arena"}
   Shannon Library: {value: 1400, source: "https://library.virginia.edu/news/2024/beyond-shannon-get-know-uvas-6-library-locations"}
 
 published_spaces:
@@ -54,7 +55,7 @@ bookable:
   South Lawn Commons Building: {capacity: 120, note: "Glass commons"}
   Rotunda: {capacity: 120, note: "Dome Room, restricted booking"}
   Lambeth Commons: {capacity: 100, note: "Residence commons"}
-  John Paul Jones Arena: {capacity: 14000, note: "Arena, commercial rental"}
+  John Paul Jones Arena: {capacity: 14623, note: "Arena, commercial rental"}
 
 study_spots:
   Shannon Library: {quiet: 0.8, note: "Large reading rooms, quieter on the upper floors"}

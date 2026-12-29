@@ -13,9 +13,8 @@ from functools import cached_property, lru_cache
 from pathlib import Path
 
 import numpy as np
-from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import dijkstra
-from scipy.spatial import cKDTree
+
+from . import paths
 
 DATA = Path(os.environ.get("GROUNDS_DATA", Path(__file__).resolve().parents[2] / "data/campus/campus.json"))
 MX = 111_320 * math.cos(math.radians(38.036))
@@ -40,9 +39,7 @@ class Network:
         """Shortest-path tree. `edge_cost` overrides minutes, indexed by campus edge id."""
         cost = self.minutes if edge_cost is None else edge_cost[self.edge_ids]
         a, b = (self.head, self.tail) if reverse else (self.tail, self.head)
-        graph = csr_matrix((np.maximum(cost, 1e-4), (a, b)), shape=(self.n, self.n))
-        out = dijkstra(graph, indices=sources, return_predecessors=True, limit=limit, min_only=nearest)
-        return out[0], out[1]
+        return paths.tree(self.n, a, b, np.maximum(cost, 1e-4), sources, limit, nearest)
 
     def edges_between(self, a, b):
         """Campus edge id for each a->b hop."""
@@ -92,18 +89,17 @@ class Campus:
         root = self.nearest_raw(self.gateways[0], np.unique(self.drive.tail))
         reach = np.isfinite(self.drive.tree(root)[0]) & np.isfinite(self.drive.tree(root, reverse=True)[0])
         self._drive_nodes = np.flatnonzero(reach)
-        self._walk_tree = cKDTree(self.xy[self._walk_nodes])
-        self._drive_tree = cKDTree(self.xy[self._drive_nodes])
+        self.jpj = raw["jpj"]
 
     def nearest_raw(self, place: dict, nodes: np.ndarray) -> int:
         d = np.hypot(*(self.xy[nodes] - [place["lon"] * MX, place["lat"] * MY]).T)
         return int(nodes[d.argmin()])
 
     def walk_node(self, place: dict) -> int:
-        return int(self._walk_nodes[self._walk_tree.query([place["lon"] * MX, place["lat"] * MY])[1]])
+        return self.nearest_raw(place, self._walk_nodes)
 
     def drive_node(self, place: dict) -> int:
-        return int(self._drive_nodes[self._drive_tree.query([place["lon"] * MX, place["lat"] * MY])[1]])
+        return self.nearest_raw(place, self._drive_nodes)
 
     def gates(self, venue: dict) -> list[int]:
         """Entrances: the nearest path node on each side of a building."""

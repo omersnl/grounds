@@ -4,7 +4,7 @@ import pytest
 
 from grounds.baseline import ordinary_day
 from grounds.scenario import Scenario
-from grounds.simulate import simulate
+from grounds.simulate import recommend, simulate
 
 
 def test_known_walk(campus):
@@ -98,3 +98,42 @@ def test_weekday_bus_riders_match_uvas_count(campus):
     riders = {k: v.sum() for k, v in ordinary_day(campus, Scenario()).bus_riders.items()}
     assert riders["purple"] == pytest.approx(3_400, rel=.05)
     assert sum(riders.values()) == pytest.approx(10_100, rel=.05)
+
+
+def test_jpj_uses_basketball_lots_not_football_ones(campus, jpj_result):
+    rules = campus.jpj["lots"]
+    assert {l["id"] for l in jpj_result["lots"]} <= set(rules)
+    assert [x["name"] for x in jpj_result["shuttles"]] == ["The Park shuttle"]
+
+
+def test_lots_by_the_doors_fill_first(jpj_result):
+    full = {l["id"]: l["full_minute"] for l in jpj_result["lots"]}
+    assert full["arena-parking-garage"] is not None and full["darden-parking-garage"] is None
+
+
+def test_nobody_parks_before_the_lots_open(jpj_result):
+    before = (17 * 60 + 15 - 360) // 15                      # lots open at 5:30 for a 7 PM tip
+    assert sum(l["fill"][before - 1] for l in jpj_result["lots"]) == 0
+
+
+def test_closed_copeley_road_carries_no_cars(campus, jpj):
+    r = simulate(jpj.model_copy(update={"copeley": "closed"}))
+    at = {e: i for i, e in enumerate(r["road_load"]["edges"])}
+    usual = simulate(jpj)["road_load"]
+    was = {e: i for i, e in enumerate(usual["edges"])}
+    assert any(e in was for e in campus.jpj["copeley_edges"]) and not any(e in at for e in campus.jpj["copeley_edges"])
+
+
+def test_plan_beats_doing_nothing_and_any_single_measure(jpj, jpj_result):
+    advice = recommend(jpj, jpj_result)
+    plan = advice["plan"]
+    assert plan["after"]["lost"] < plan["before"]["lost"]
+    assert plan["after"]["lost"] <= min(o["lost"] for o in advice["options"])
+    assert simulate(jpj.model_copy(update={"measures": plan["measures"]}), detail=False)["metrics"] == plan["after"]
+
+
+def test_measures_meet_the_same_luck(jpj):
+    # Shuttle riders arrive at random. A measure that doesn't touch the shuttle must not change its story.
+    a = simulate(jpj, detail=False)["shuttles"][0]["before"]
+    b = simulate(jpj.model_copy(update={"measures": ["stagger_exit"]}), detail=False)["shuttles"][0]["before"]
+    assert a == b

@@ -20,7 +20,7 @@ import simpy
 
 from .baseline import WEATHER, Day, ordinary_day
 from .campus import MX, MY, Campus, get_campus, path_to_source
-from .scenario import MEASURES, Scenario, clock
+from .scenario import BIG, JPJ, MEASURES, NEEDS, Scenario, clock
 
 T0, T1, STEP = 360, 1560, 5                  # simulated day, minutes after midnight
 BINS = (T1 - T0) // STEP
@@ -30,8 +30,10 @@ OUT = 3                                      # 5 minute bins per output frame
 CAPACITY_PER_M = 82.0                        # walkers per metre of width per minute before flow breaks down
 LOS = [(23, "Free"), (33, "Comfortable"), (49, "Busy"), (66, "Crowded"), (82, "Very crowded"), (math.inf, "Over capacity")]
 SEATS = 60
+NO_SPACE = 20                                # minutes lost hunting for a spot when every lot is full
+AWAY = .45                                   # over a break, this share of the usual walk-up crowd is in town
 POLICE = 1.3                                 # officers waving traffic through junctions at big events
-FLEET = {"JPJ and North Grounds shuttle": 14, "Fontaine shuttle": 5}      # UVA does not publish fleet size
+FLEET = {"JPJ and North Grounds shuttle": 14, "Fontaine shuttle": 5, "The Park shuttle": 3}      # UVA does not publish fleet size
 
 
 @dataclass(frozen=True)
@@ -88,8 +90,26 @@ def arrivals(p: Profile, s: Scenario) -> np.ndarray:
     if s.weather.kind != "clear" and s.weather.start < e.start:
         early *= .75                                       # bad weather: less lingering outside
     z = (TIME - (e.start - early)) / p.spread
-    w = np.exp(-z * z / 2) * (TIME < e.start + 45)
+    w = np.exp(-z * z / 2)
+    if "early_doors" in s.measures:                        # a third of the crowd takes the offer
+        w = .67 * w + .33 * shift(w, -30 // STEP)
+    w *= TIME < e.start + 45
+    if at_jpj(s):
+        w *= TIME > e.start - lots_open(s) + 5             # nobody is inside before the lots open
     return w / w.sum()
+
+
+def at_jpj(s: Scenario) -> bool:
+    return bool(s.event and s.event.venue_id == JPJ and s.event.attendees >= BIG)
+
+
+def lots_open(s: Scenario) -> int:
+    """Minutes before tipoff that JPJ's lots open."""
+    return get_campus().jpj["lots_open"] + (30 if "early_doors" in s.measures else 0)
+
+
+def copeley(s: Scenario) -> str:
+    return "one_way" if s.copeley == "closed" and "copeley_one_way" in s.measures else s.copeley
 
 
 def departures(p: Profile, s: Scenario) -> np.ndarray:
@@ -116,36 +136,52 @@ def clusters(campus: Campus, kinds: tuple[str, ...], cell: float = 160.0) -> lis
     return [(max(g, key=lambda b: b["capacity"]), sum(b["capacity"] for b in g)) for g in groups.values()]
 
 
-def park(campus: Campus, s: Scenario, cars: float, venue: dict, small: bool):
-    """Fill lots by convenience until the cars or the spaces run out."""
+def park(campus: Campus, s: Scenario, cars: float, arrive: np.ndarray, venue: dict, small: bool):
+    """Cars arrive through the day and pick from the lots that still have room, so handy ones fill first.
+
+    Returns cars per lot, spaces open, walking minutes, cars left over, and when each lot's cars arrive.
+    """
     walk = campus.walk.tree(campus.gates(venue), nearest=True)[0]
     minutes = np.array([walk[campus.walk_node(l)] for l in campus.parking])
     spaces = np.array([l["spaces"] for l in campus.parking], dtype=float)
-    status = [l["gameday"] for l in campus.parking]
+    rules = campus.jpj["lots"] if at_jpj(s) else None
+    status = [rules.get(l["id"], "closed") if rules else l["gameday"] for l in campus.parking]
     if small:
         # Ordinary evening: permit lots free up after hours, some spaces are already taken.
         open_now, price = spaces * .35, np.zeros(len(spaces))
     else:
         opened = "open_lots" in s.measures
-        open_now = spaces * np.array([{"free": .95, "paid": .9, "pass": .95, "closed": .85 if opened else 0}[x] for x in status])
+        # A paid garage still holds commuters on a weekday evening, when a football Saturday finds it empty.
+        paid = .7 if rules and not s.weekend and s.day_type == "academic" else .9
+        spare = np.array([not rules or l["id"] in campus.jpj["overflow"] for l in campus.parking])
+        shut = spare * (.85 if opened else 0)
+        open_now = spaces * np.array([{"free": .95, "paid": paid, "pass": .95, "unknown": 0}.get(x, np.nan) for x in status])
+        open_now = np.where(np.isnan(open_now), spaces * shut, open_now)
         price = np.array([{"paid": 9.0}.get(x, 0) for x in status])
         price -= np.array([6.0 if x == "pass" else 0 for x in status])        # pass holders go to their lot
-    shuttle_ok = np.array([bool(shuttle_line(l)) and not small for l in campus.parking])
+    shuttle_ok = np.array([bool(shuttle_line(campus, s, l)) and not small for l in campus.parking])
     effort = np.where(shuttle_ok, np.minimum(minutes, 22), minutes) + price
-    used, left = np.zeros(len(spaces)), cars
-    for _ in range(12):
-        room = open_now - used
-        pull = room * np.exp(-effort / 7)
-        if left < 1 or pull.sum() < 1e-9:
-            break
-        put = np.minimum(pull / pull.sum() * left, room)
-        used += put
-        left -= put.sum()
-    return used, open_now, minutes, max(left, 0.0)
+    used, left, when = np.zeros(len(spaces)), 0.0, np.zeros((len(spaces), BINS))
+    appeal = np.exp(-effort / 7)
+    for t in np.flatnonzero(arrive):
+        coming = cars * arrive[t]
+        for _ in range(12):
+            room = open_now - used
+            pull = room * appeal
+            if coming < 1e-3 or pull.sum() < 1e-6:
+                break
+            put = np.minimum(pull / pull.sum() * coming, room)
+            used += put
+            when[:, t] += put
+            coming -= put.sum()
+        left += coming
+    return used, open_now, minutes, float(left), when / np.maximum(used, 1e-9)[:, None]
 
 
-def shuttle_line(lot: dict) -> str | None:
-    """Game-day shuttles, from virginiasports.com/football-gameday-parking."""
+def shuttle_line(campus: Campus, s: Scenario, lot: dict) -> str | None:
+    """Game-day shuttles, from the football and basketball pages on virginiasports.com."""
+    if at_jpj(s):
+        return campus.jpj["shuttle"]["name"] if lot["id"] in campus.jpj["shuttle"]["lots"] else None
     if lot["name"].startswith("Fontaine"):
         return "Fontaine shuttle"
     if lot["gameday"] == "free":
@@ -154,6 +190,14 @@ def shuttle_line(lot: dict) -> str | None:
 
 
 def run_shuttles(demand: np.ndarray, buses: int, trip: float, seed: int, first_bus: float) -> tuple[dict, np.ndarray]:
+    """Small lines are luckier or unluckier from run to run, so average several evenings of them."""
+    runs = [shuttle_evening(demand, buses, trip, seed + 17 * k, first_bus) for k in range(8 if demand.sum() < 1500 else 1)]
+    out = {k: np.mean([r[0][k] for r in runs], axis=0) for k in runs[0][0]}
+    out = {k: v.round().astype(int).tolist() if k == "line" else round(float(v), 1) if k.startswith("wait") else round(float(v)) for k, v in out.items()}
+    return out, np.mean([r[1] for r in runs], axis=0)
+
+
+def shuttle_evening(demand: np.ndarray, buses: int, trip: float, seed: int, first_bus: float) -> tuple[dict, np.ndarray]:
     """A bus queue, one event at a time: people line up, buses load, drive, come back.
 
     People look at the line before joining. If the wait looks longer than they will
@@ -195,7 +239,8 @@ def run_shuttles(demand: np.ndarray, buses: int, trip: float, seed: int, first_b
     for b in range(buses):
         env.process(bus(b * cycle / buses))
     env.run(until=T1)
-    return {"riders": len(waits) + len(queue), "gave_up": int(walked.sum()),
+    waits.extend(T1 - t for t in queue)
+    return {"riders": len(waits), "gave_up": int(walked.sum()),
             "wait_avg": round(float(np.mean(waits)), 1) if waits else 0.0,
             "wait_p90": round(float(np.percentile(waits, 90)), 1) if waits else 0.0,
             "longest_line": int(line.max()), "line": line[::OUT].astype(int).tolist()}, walked
@@ -207,7 +252,7 @@ def walk_crowd(campus: Campus, gates, src: Sources, series: np.ndarray, inbound:
     flow = np.zeros((len(campus.edges), BINS))
     base = campus.walk_min / speed
     cap = width * CAPACITY_PER_M * STEP
-    cost, paths = base, []
+    cost, paths, quiet = base, [], busiest(background, 4)
     for r in range(rounds):
         dist, pred = campus.walk.tree(gates, edge_cost=cost, nearest=True)[:2]
         new = np.zeros_like(flow)
@@ -229,9 +274,14 @@ def walk_crowd(campus: Campus, gates, src: Sources, series: np.ndarray, inbound:
                 new[edges[lag == k]] += shift(series[o], int(k))
         flow += (new - flow) / (r + 1)
         # Judge each path by its busiest 20 minutes, which is what people react to.
-        busy = np.sort(flow + background, axis=1)[:, -4:].mean(1)
+        busy, used = quiet.copy(), np.flatnonzero(flow.any(1))
+        busy[used] = busiest(flow[used] + background[used], 4)
         cost = base * (1 + 1.2 * np.minimum(busy / cap, 3) ** 3)
     return flow, paths
+
+
+def busiest(flow: np.ndarray, bins: int) -> np.ndarray:
+    return np.partition(flow, -bins, axis=1)[:, -bins:].mean(1)
 
 
 def queue_minutes(flow: np.ndarray, cap: np.ndarray) -> np.ndarray:
@@ -257,6 +307,7 @@ def drive(campus: Campus, lots: np.ndarray, series: np.ndarray, inbound: bool, c
     pull = {g["id"]: g["share"] * np.exp(-np.minimum(campus.drive.tree(campus.drive_node(g))[0][nodes], 60) / 5) for g in campus.gateways}
     total = sum(pull.values())
     split = {k: v / total for k, v in pull.items()}
+    ordinary = busiest(background[None, :], 6)[0] * cap
     for r in range(rounds):
         new = np.zeros_like(flow)
         for g in campus.gateways:
@@ -273,7 +324,8 @@ def drive(campus: Campus, lots: np.ndarray, series: np.ndarray, inbound: bool, c
                 paths[g["id"], int(lots[i])] = edges[::-1] if inbound else edges
                 new[edges] += series[i] * split[g["id"]][i]
         flow += (new - flow) / (r + 1)
-        busy = np.sort(flow + cap[:, None] * background, axis=1)[:, -6:].mean(1)
+        busy, used = ordinary.copy(), np.flatnonzero(flow.any(1))
+        busy[used] = busiest(flow[used] + cap[used, None] * background, 6)
         cost = base * (1 + .8 * np.minimum(busy / cap, 3) ** 4)
     return flow, paths, split
 
@@ -323,7 +375,7 @@ def simulate(s: Scenario, detail: bool = True) -> dict:
 
 def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, detail: bool) -> dict:
     e, venue = s.event, campus.building[s.event.venue_id]
-    small = e.attendees < 2500
+    small, jpj = e.attendees < BIG, at_jpj(s)
     p = PROFILES["small" if small else "stadium" if e.attendees > 18_000 else "arena"]
     wx = WEATHER[s.weather.kind]
     wet = s.weather.kind != "clear"
@@ -331,17 +383,17 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
     end = e.start + e.duration
     wet_in, wet_out = wet and s.weather.start < e.start, wet and s.weather.start < end + 60 and s.weather.end > end
 
-    on_foot = p.on_foot * (.9 if wet_in else 1)
+    on_foot = p.on_foot * (.9 if wet_in else 1) * (AWAY if s.day_type == "recess" else 1)
     dropped = p.dropped * (1.6 if wet_in else 1)
     drivers = e.attendees * (1 - on_foot - dropped)
     cars = drivers / p.party
-    used, room, lot_walk, overflow = park(campus, s, cars, venue, small)
+    used, room, lot_walk, overflow, when = park(campus, s, cars, arrive, venue, small)
 
     src = Sources()
     riders_by_line: dict[str, list[tuple[int, float]]] = {}
     for i, lot in enumerate(campus.parking):
         people = used[i] * p.party
-        line = None if small else shuttle_line(lot)
+        line = None if small else shuttle_line(campus, s, lot)
         ride = 0.0
         if line and lot_walk[i] > 10:
             ride = min(.85, .30 + .018 * (lot_walk[i] - 10) + (.18 if wet_in else 0))
@@ -369,19 +421,26 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
         mids = np.array([campus.xy[[x["a"], x["b"]]].mean(0) for x in campus.edges])
         near = np.hypot(*(mids - [venue["lon"] * MX, venue["lat"] * MY]).T) < 520
         blocked = near & np.array([x["cls"] in ("secondary", "tertiary", "residential", "unclassified") for x in campus.edges])
+        if jpj:                                              # Massie Road past the doors, not Emmet Street or the garage exits
+            blocked &= np.array([x["name"] == "Massie Road" for x in campus.edges])
         width = np.where(blocked, 9.0 * (wx["width"] if wet else 1), width)
 
     gates = campus.gates(venue)
     speed_in, speed_out = (wx["walk"] if wet_in else 1), (wx["walk"] if wet_out else 1)
-    seed = int(s.key()[:8], 16)
+    # Same dice for every measure, so a difference between two plans is the plan and not luck.
+    seed = int(s.model_copy(update={"measures": []}).key()[:8], 16)
     series_in, series_out = people[:, None] * arrive, people[:, None] * leave
+    for row, i in enumerate(src.lot):
+        if i >= 0:
+            series_in[row] = people[row] * when[i]
     shuttles = []
     for line, lots in riders_by_line.items():
         n = sum(r for _, r in lots)
         lot = campus.parking[max(lots, key=lambda x: x[1])[0]]
         trip = float(campus.drive.tree(campus.drive_node(lot))[0][campus.drive_node(venue)]) * 1.6 / (wx["bus"] if wet_in else 1)
         buses = FLEET[line] * (2 if "extra_shuttles" in s.measures else 1)
-        before, walked_in = run_shuttles(shift(arrive * n, -int(trip // STEP) - 2), buses, trip, seed, e.start - 180)
+        first = campus.jpj["shuttle"]["starts"] + (30 if "early_doors" in s.measures else 0) if jpj else 180
+        before, walked_in = run_shuttles(shift(sum(when[i] * r for i, r in lots), -int(trip // STEP) - 2), buses, trip, seed, e.start - first)
         after, walked_out = run_shuttles(leave * n, buses, trip * 1.25, seed + 1, end - 45)
         for i, r in lots:
             if i in src.lot:
@@ -397,16 +456,24 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
     # Cars: reach the lot a few minutes before the walk starts; leave as fast as the exits allow.
     lots = np.flatnonzero(used >= 1)
     cap = np.maximum(campus.road_cap, 1) / (60 / STEP) * (wx["road"] if wet_in or wet_out else 1) * (1 if small else POLICE)
+    works = np.zeros(len(campus.edges), bool)
+    works[campus.jpj["copeley_edges"]] = True
+    road = copeley(s)
+    if road == "closed":
+        blocked = blocked | works
+    elif road == "one_way":
+        cap = np.where(works, cap * .6, cap)                   # one lane past the road works
     ordinary = background_traffic(s)
-    car_in = np.array([shift(arrive * used[i], -int((lot_walk[i] / speed_in + 6) // STEP)) for i in lots])
+    car_in = np.array([shift(when[i] * used[i], -int((lot_walk[i] / speed_in + 6) // STEP)) for i in lots])
     want_out = np.array([shift(leave * used[i], int((lot_walk[i] / speed_out + 4) // STEP)) for i in lots])
-    car_out = np.zeros_like(want_out)
+    car_out, lot_queue = np.zeros_like(want_out), 0.0
     for row, i in enumerate(lots):
         exits, waiting = max(35.0, used[i] / 7), 0.0              # roughly 420 cars an hour per exit
         for t in range(BINS):
             waiting += want_out[row, t]
             car_out[row, t] = min(waiting, exits)
             waiting -= car_out[row, t]
+            lot_queue += waiting * STEP
     drive_in, car_paths, _ = drive(campus, lots, car_in, True, cap, ordinary, blocked)
     drive_out, out_paths, split = drive(campus, lots, car_out, False, cap, ordinary, blocked)
     drive_flow = drive_in + drive_out
@@ -419,7 +486,7 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
 
     spots = hotspots(campus, walk_day + walk_flow, width, flow_in, flow_out)
     # When is each lot's traffic gone? Its last car plus the worst queue on the way out.
-    gone, weight = [], []
+    gone, weight, street_queue, wait_out = [], [], 0.0, np.zeros(len(lots))
     for row, i in enumerate(lots):
         last = TIME[np.searchsorted(car_out[row].cumsum(), .95 * car_out[row].sum())]
         for g in campus.gateways:
@@ -427,6 +494,10 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
             if path is not None and len(path):
                 gone.append(last + jam_out[path].max())
                 weight.append(used[i] * split[g["id"]][row])
+                way_in = car_paths.get((g["id"], int(i)), [])
+                # The average car waits about half as long as the unluckiest one.
+                wait_out[row] += split[g["id"]][row] * jam_out[path].max() / 2
+                street_queue += weight[-1] * (jam_out[path].max() + (jam_in[way_in].max() if len(way_in) else 0)) / 2
     clear = float(end)
     if gone:
         order = np.argsort(gone)
@@ -435,20 +506,32 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
     # Person-minutes spent on paths that are crowded or worse. One number to compare options with.
     squeezed = float((np.where(crowded > 49, walk_flow, 0) * campus.walk_min[:, None]).sum())
     waits = [x["after"]["wait_p90"] for x in shuttles] or [0]
-    metrics = {"crowding": round(squeezed), "clear_minutes": round(max(0, clear - end)),
+    # One yardstick for comparing plans: minutes the average person loses to crowds, queues and hunting for a space.
+    slow = 1.2 * np.minimum(crowded / CAPACITY_PER_M, 3) ** 3 * campus.walk_min[:, None]
+    lost = {"walking": float((walk_flow * slow).sum()), "shuttles": sum(x[w]["riders"] * x[w]["wait_avg"] for x in shuttles for w in ("before", "after")),
+            "leaving lots": lot_queue * p.party, "traffic": street_queue * p.party, "finding a space": overflow * p.party * NO_SPACE}
+    lost = {k: round(float(v) / e.attendees, 1) for k, v in lost.items()}
+    metrics = {"lost": round(sum(lost.values()), 1),
+               "crowding": round(squeezed), "clear_minutes": round(max(0, clear - end)),
                "shuttle_wait": max(waits), "overflow_cars": round(overflow)}
 
     inside = np.clip(np.cumsum(arrive) - np.cumsum(leave), 0, 1) * e.attendees
-    lots_out = []
+    lots_out, rules = [], campus.jpj["lots"] if jpj else None
     for row, i in enumerate(lots):
         fill = np.clip(np.cumsum(car_in[row]) - np.cumsum(car_out[row]), 0, None)
         full = np.flatnonzero(np.cumsum(car_in[row]) >= .97 * room[i])
         lots_out.append({"id": campus.parking[i]["id"], "cars": round(used[i]), "open": round(room[i]),
                          "full_at": clock(TIME[full[0]]) if used[i] > .97 * room[i] and len(full) else None,
-                         "walk_minutes": round(lot_walk[i] / speed_in), "fill": np.rint(fill[::OUT]).astype(int).tolist()})
+                         "full_minute": int(TIME[full[0]]) if len(full) else None,
+                         "rule": rules.get(campus.parking[i]["id"], "closed") if rules else campus.parking[i]["gameday"],
+                         "walk_minutes": round(lot_walk[i] / speed_in),
+                         # From the final buzzer to clear of the traffic, for the average car here.
+                         "out_minutes": round(float(car_out[row] @ TIME / max(car_out[row].sum(), 1e-9) - end + wait_out[row])),
+                         "fill": np.rint(fill[::OUT]).astype(int).tolist()})
     lots_out.sort(key=lambda x: -x["cars"])
     worst = spots[0] if spots else None
     kpis = [
+        {"label": "Lost per person", "value": f"{metrics['lost']:.0f} min", "detail": "to crowds, queues and parking"},
         {"label": "Tightest path", "value": worst["level"] if worst else "Free",
          "detail": f"{worst['name']}, {worst['time']}" if worst else "No crowding"},
         {"label": "Cars with no space", "value": f"{metrics['overflow_cars']:,}", "detail": f"of {round(cars):,} arriving"},
@@ -456,7 +539,10 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
     ]
     kpis.append({"label": "Shuttle line, 1 in 10 wait", "value": f"{round(metrics['shuttle_wait'])}+ min", "detail": f"{sum(x['after']['gave_up'] for x in shuttles):,} give up and walk"} if shuttles else
                 {"label": "Average walk in", "value": f"{round(float((people * [walk_to[n] for n in src.nodes]).sum() / people.sum()) / speed_in)} min", "detail": "door to door"})
+    if not small:
+        kpis = kpis[:4]
     return {
+        "lost": lost, "timeline": [] if small else timeline(campus, s, lots_out, spots, shuttles, end, clear, first_bus=e.start - campus.jpj["shuttle"]["starts"] if jpj else None),
         "event": {"venue": venue["name"], "end": end, "modes": {"Drive and park": round(drivers), "Walk from nearby": round(e.attendees * on_foot),
                   "Dropped off": round(e.attendees * dropped)}, "cars": round(cars)},
         "metrics": metrics, "kpis": kpis, "lots": lots_out, "shuttles": shuttles, "hotspots": spots,
@@ -482,11 +568,37 @@ def hotspots(campus: Campus, flow, width, flow_in=None, flow_out=None, limit=8) 
         t = int(rate[i].argmax())
         out.append({"edge": int(i), "name": e["name"], "people_per_min": round(float(flow[i, t] / STEP)), "width_m": round(float(width[i]), 1),
                     "density": round(float(peak[i])), "level": next(n for lim, n in LOS if peak[i] <= lim), "time": clock(TIME[t]), "minute": int(TIME[t]),
-                    "queue_minutes": round(float(queue[i])), "lon": round(mid[0] / MX, 5), "lat": round(mid[1] / MY, 5),
+                    "crowded": window(rate[i]), "queue_minutes": round(float(queue[i])), "lon": round(mid[0] / MX, 5), "lat": round(mid[1] / MY, 5),
                     "phase": None if flow_in is None else "arriving" if flow_in[i, t] >= flow_out[i, t] else "leaving"})
         if len(out) == limit:
             break
     return out
+
+
+def window(rate: np.ndarray) -> list[str] | None:
+    """When a path is crowded or worse, from first to last."""
+    on = np.flatnonzero(rate > 49)
+    return [clock(T0 + on[0] * STEP), clock(T0 + (on[-1] + 1) * STEP)] if len(on) else None
+
+
+def timeline(campus: Campus, s: Scenario, lots, spots, shuttles, end, clear, first_bus) -> list[dict]:
+    """The event as a running order, for whoever has to staff it."""
+    e, out = s.event, []
+    add = lambda minute, text: out.append({"minute": int(round(minute)), "time": clock(minute), "text": text})
+    early = 30 if "early_doors" in s.measures else 0
+    if at_jpj(s):
+        add(e.start - lots_open(s), "Lots open")
+        add(first_bus - early, f"{campus.jpj['shuttle']['name']} starts")
+    for l in [l for l in lots if l["full_at"] and l["cars"] >= 100][:4]:
+        add(l["full_minute"], f"{campus.lot[l['id']]['name']} fills up")
+    for phase, words in (("arriving", "Arrivals peak on"), ("leaving", "Departures peak on")):
+        worst = next((h for h in spots if h["phase"] == phase), None)
+        if worst:
+            add(worst["minute"], f"{words} {worst['name']}, {worst['people_per_min']} people a minute")
+    add(e.start, "Tipoff" if at_jpj(s) else "Start")
+    add(end, "Final buzzer" if at_jpj(s) else "End")
+    add(clear, "95% of cars are gone")
+    return sorted(out, key=lambda x: x["minute"])
 
 
 def road_report(campus: Campus, vc, jam_in, jam_out, start, end) -> list[dict]:
@@ -602,41 +714,82 @@ def sample_agents(campus, src, paths_in, paths_out, arrive, leave, car_paths, lo
     return {"routes": routes, "trips": trips, "each_walker": round(people.sum() / (walkers / 2))}
 
 
-def recommend(s: Scenario, result: dict) -> list[dict]:
-    """Try each measure on its own and keep the ones the model says actually help."""
-    if not s.event or s.event.attendees < 2500:
-        return []
-    now, out = result["metrics"], []
-    for m in MEASURES:
-        if m in s.measures:
-            continue
-        then = simulate(s.model_copy(update={"measures": sorted([*s.measures, m])}), detail=False)["metrics"]
-        gains = []
-        for key, label, unit, floor in (("crowding", "crowding on paths", "%", 5), ("clear_minutes", "time to clear the cars", " min", 4),
-                                        ("shuttle_wait", "longest shuttle waits", " min", 4), ("overflow_cars", "cars with no space", "", 60)):
-            change = then[key] - now[key]
-            if unit == "%":
-                change = round(100 * change / max(now[key], 1))
-            if abs(change) >= floor:
-                gains.append({"what": label, "change": round(change), "unit": unit, "better": change < 0})
-        if any(g["better"] for g in gains):
-            out.append({"measure": m, "title": MEASURES[m], "effects": gains})
-    rank = lambda r: sum(g["change"] / max(now[k], 1) * (1 if g["unit"] != "%" else now[k] / 100)
-                         for g in r["effects"] for k, l in (("crowding", "crowding on paths"), ("clear_minutes", "time to clear the cars"),
-                                                            ("shuttle_wait", "longest shuttle waits"), ("overflow_cars", "cars with no space")) if l == g["what"])
-    return sorted(out, key=rank)
+def measures_for(s: Scenario) -> list[str]:
+    """What could be tried here that isn't already being done."""
+    skip = set(s.measures)
+    if not at_jpj(s):
+        skip.add("early_doors")
+    if not at_jpj(s) or s.copeley != "closed":
+        skip.add("copeley_one_way")
+    return [m for m in MEASURES if m not in skip]
+
+
+def effects(now: dict, then: dict) -> list[dict]:
+    out = []
+    for key, label, unit, floor in (("lost", "time lost per person", " min", .5), ("crowding", "crowding on paths", "%", 5),
+                                    ("clear_minutes", "time to clear the cars", " min", 4), ("shuttle_wait", "longest shuttle waits", " min", 4),
+                                    ("overflow_cars", "cars with no space", "", 60)):
+        change = then[key] - now[key]
+        if unit == "%":
+            change = 100 * change / max(now[key], 1)
+        if abs(change) >= floor:
+            out.append({"what": label, "change": round(change, 1) if key == "lost" else round(change), "unit": unit, "better": change < 0})
+    return out
+
+
+def recommend(s: Scenario, result: dict, progress=lambda done, note: None) -> dict:
+    """Find a short list of measures that work together.
+
+    First each measure runs alone. Then the best one is kept and the others are tried on
+    top of it, and so on, until the next step would save under 5% of the time people lose.
+    Trying every combination could take 64 runs; this takes about 10 and shows its reasons.
+    """
+    if not s.event or s.event.attendees < BIG:
+        return {"options": [], "plan": None, "runs": 0}
+    now, runs = result["metrics"], 0
+
+    def attempt(measures: list[str]) -> dict:
+        nonlocal runs
+        runs += 1
+        progress(runs, MEASURES[measures[-1]])
+        return simulate(s.model_copy(update={"measures": sorted([*s.measures, *measures])}), detail=False)
+
+    alone = {m: attempt([m]) for m in measures_for(s)}
+    options = [{"measure": m, "title": MEASURES[m], "needs": NEEDS[m], "effects": effects(now, r["metrics"]), "lost": r["metrics"]["lost"]} for m, r in alone.items()]
+    options.sort(key=lambda o: o["lost"])
+    worth = max(.05 * now["lost"], .3)
+    useful = [o["measure"] for o in options if o["lost"] < now["lost"] - .1]
+    chosen, best, steps = [], result, []
+    while useful and len(chosen) < 3:
+        tries = {m: alone[m] if not chosen else attempt([*chosen, m]) for m in useful}
+        pick = min(tries, key=lambda m: tries[m]["metrics"]["lost"])
+        saved = best["metrics"]["lost"] - tries[pick]["metrics"]["lost"]
+        if saved < worth:
+            break
+        chosen.append(pick)
+        useful.remove(pick)
+        best = tries[pick]
+        steps.append({"measure": pick, "title": MEASURES[pick], "needs": NEEDS[pick], "saves": round(saved, 1)})
+    plan = {"measures": sorted([*s.measures, *chosen]), "steps": steps, "before": now, "after": best["metrics"], "effects": effects(now, best["metrics"]),
+            "kpis": best["kpis"]} if steps else None
+    return {"options": options, "plan": plan, "runs": runs}
 
 
 def assumptions(s: Scenario) -> list[str]:
     out = ["Building occupancy is estimated from floor area and typical daily rhythms. UVA does not publish live counts."]
     out.append("Bus riders on an ordinary weekday are tuned to the 10,100 a day UVA counted in 2024.")
     if s.event:
-        p = PROFILES["small" if s.event.attendees < 2500 else "stadium" if s.event.attendees > 18_000 else "arena"]
-        out += [f"{round(p.on_foot * 100)}% of attendees start within walking distance, {round(p.dropped * 100)}% are dropped off, the rest drive at {p.party} people per car, before any weather effect.",
+        p = PROFILES["small" if s.event.attendees < BIG else "stadium" if s.event.attendees > 18_000 else "arena"]
+        foot = p.on_foot * (AWAY if s.day_type == "recess" else 1)
+        out += [f"{round(foot * 100)}% of attendees start within walking distance, {round(p.dropped * 100)}% are dropped off, the rest drive at {p.party} people per car, before any weather effect.",
                 "Most lot sizes are estimated from their mapped area. Only the Emmet/Ivy Garage count is published.",
                 "Ordinary traffic uses up to 55% of road capacity at rush hour and about 15% late at night.",
                 "Police traffic control at big events lifts road capacity by 30%.",
-                "Shuttle fleet size (19 buses) is a guess. Shuttle routes and lots are published."]
+                f"Time lost per person adds up slow walking, shuttle and traffic queues, and {NO_SPACE} minutes for each car with nowhere to park.",
+                f"Shuttle fleet size ({3 if at_jpj(s) else 19} buses) is a guess. Shuttle lots are published."]
+        if at_jpj(s):
+            out += ["Lot rules for basketball are published. Permit lots not on that list are treated as closed.",
+                    "30% of a paid garage's spaces are still taken by commuters on a class-day evening."]
     if s.weather.kind != "clear":
         w = WEATHER[s.weather.kind]
         out.append(f"{s.weather.kind.title()} cuts walking speed by {round((1 - w['walk']) * 100)}%, usable path width by {round((1 - w['width']) * 100)}% and road capacity by {round((1 - w['road']) * 100)}%.")

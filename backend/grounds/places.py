@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 from functools import lru_cache
 
-import networkx as nx
 import numpy as np
 
 from .baseline import ordinary_day
@@ -77,6 +76,8 @@ def knowledge_graph() -> nx.MultiDiGraph:
     This is the part that maps onto an ontology later: node `type` becomes an object
     type and edge `rel` becomes a link type.
     """
+    import networkx as nx          # only this needs it, and the browser demo leaves it out
+
     campus, g = get_campus(), nx.MultiDiGraph()
     main = [b for b in campus.buildings if b["kind"] != "apartment"]
     for b in main:

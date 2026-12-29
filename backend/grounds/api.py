@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
 from .agent import claude, rules
+from .agent.prompt import brief_text
 from .campus import get_campus
 from .live import LiveBuses, Offline
 from .places import neighbourhood
@@ -115,7 +116,7 @@ def campus():
     routes = [{"id": r["id"], "name": r["name"], "color": r["color"], "stops": r["stops"], "path": r["path"], "service": r["service"]} for r in c.routes]
     keep = ("id", "name", "kind", "lon", "lat", "capacity", "capacity_basis", "capacity_source", "aliases", "floors")
     return {"source": c.source, "buildings": [{k: b[k] for k in keep} | {"bookable": bool(b["bookable"])} for b in c.buildings],
-            "stops": c.stops, "routes": routes, "parking": c.parking, "measures": MEASURES,
+            "stops": c.stops, "routes": routes, "parking": c.parking, "measures": MEASURES, "games": c.jpj["games"],
             "widths": [round(float(w), 1) for w in c.width]}
 
 
@@ -159,6 +160,7 @@ class Question(Strict):
     day_type: DayType = "academic"
     weekend: bool = False
     near: str | None = Field(None, max_length=80)
+    scenario: Scenario | None = None         # what's on screen, so "the game" means something
 
 
 def ai_ready() -> bool:
@@ -174,14 +176,30 @@ def ask(q: Question, request: Request):
     by = "rules"
     if ai_ready():
         try:
-            out, by = claude.answer(q.text, here, q.minute, today, service), "claude"
+            out, by = claude.answer(q.text, here, q.minute, today, service, now=q.scenario), "claude"
         except (anthropic.APIStatusError, anthropic.APIConnectionError) as err:
             log.warning("Claude unavailable, using rules: %s", type(err).__name__)
-            out = rules.answer(q.text, here, q.minute, today, service)
+            out = rules.answer(q.text, here, q.minute, today, service, q.scenario)
     else:
-        out = rules.answer(q.text, here, q.minute, today, service)
+        out = rules.answer(q.text, here, q.minute, today, service, q.scenario)
     service.store.log_question(q.text, by, out["tools"], int((time.monotonic() - started) * 1000))
     return out | {"by": by}
+
+
+@app.post("/api/brief")
+def brief(s: Scenario, request: Request):
+    """Explain the plan. Numbers come from the simulation; Claude only puts them into words."""
+    ask_limit.take(visitor(request))
+    result, plan = service.run_dict(s), json.loads(gzip.decompress(service.advice(s)))
+    if not plan["options"]:
+        raise HTTPException(422, "Briefings are for events of 2,500 or more people.")
+    if ai_ready():
+        try:
+            if text := claude.brief(brief_text(result, plan)):
+                return {"answer": text, "by": "claude"}
+        except (anthropic.APIStatusError, anthropic.APIConnectionError) as err:
+            log.warning("Claude unavailable, using rules: %s", type(err).__name__)
+    return {"answer": rules.brief(result, plan), "by": "rules"}
 
 
 if WEB.exists():

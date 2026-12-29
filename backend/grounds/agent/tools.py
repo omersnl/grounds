@@ -5,13 +5,15 @@ what to show. The model never sees or invents raw simulation output.
 """
 from __future__ import annotations
 
+import gzip
+import json
 from typing import Literal
 
 from pydantic import Field
 
 from ..campus import get_campus
 from ..places import busy_text, rank_venues, study_spots
-from ..scenario import DayType, Scenario, Strict, clock
+from ..scenario import BIG, DayType, Scenario, Strict, clock
 from ..service import Service
 
 
@@ -59,8 +61,17 @@ class RunScenario(Scenario):
     Use for any question about congestion, parking, crowds or what would happen. Takes a few seconds."""
 
 
+class WhereToPark(Scenario):
+    """Compare the lots for one event: who can use each, when it fills, the walk, and how long it takes to get out after."""
+
+
+class RecommendPlan(Scenario):
+    """Test the ways to ease an event of 2,500 or more people and return the short plan that saves the most time, with the effect of each measure."""
+
+
 TOOLS = {"find_place": FindPlace, "study_spots": StudySpots, "rank_venues": RankVenues,
-         "how_busy": HowBusy, "walk_time": WalkTime, "run_scenario": RunScenario}
+         "how_busy": HowBusy, "walk_time": WalkTime, "run_scenario": RunScenario,
+         "where_to_park": WhereToPark, "recommend_plan": RecommendPlan}
 
 
 class ToolError(Exception):
@@ -106,7 +117,25 @@ def call(name: str, args: dict, service: Service, here: dict) -> tuple[dict, dic
         r = service.run_dict(s)
     except ValueError as err:
         raise ToolError(str(err)) from err
+    if name == "where_to_park":
+        if not r["event"] or not r["lots"]:
+            raise ToolError("There is no event in that scenario to park for.")
+        return {"event": r["event"]["venue"], "end": clock(r["event"]["end"]), "lots": parking(r)}, {"type": "scenario", "id": r["id"], "scenario": r["scenario"]}
+    if name == "recommend_plan":
+        if not r["event"] or s.event.attendees < BIG:
+            raise ToolError("Plans are for events of 2,500 or more people.")
+        advice = json.loads(gzip.decompress(service.advice(s)))
+        return {"now": r["kpis"], "plan": advice["plan"], "each_measure_alone": advice["options"]}, {"type": "scenario", "id": r["id"], "scenario": r["scenario"]}
     return digest(r), {"type": "scenario", "id": r["id"], "scenario": r["scenario"]}
+
+
+def parking(r: dict) -> list[dict]:
+    """Lots anyone can use first, quickest door to door at the top."""
+    campus, ready = get_campus(), []
+    for l in r["lots"]:
+        ready.append({"name": campus.lot[l["id"]]["name"], "who": {"pass": "pass holders", "paid": "anyone, paid", "free": "anyone, free"}.get(l["rule"], "opened as overflow"),
+                      "walk_minutes": l["walk_minutes"], "full_at": l["full_at"], "minutes_to_get_out": l["out_minutes"], "rule": l["rule"]})
+    return sorted(ready, key=lambda l: (l["rule"] == "pass", l["walk_minutes"] + l["minutes_to_get_out"]))
 
 
 def digest(r: dict) -> dict:
@@ -117,7 +146,7 @@ def digest(r: dict) -> dict:
         out |= {"event": r["event"],
                 "crowded_paths": [{k: h[k] for k in ("name", "level", "people_per_min", "time", "queue_minutes", "phase")} for h in r["hotspots"][:5]],
                 "crowded_roads": r["roads"][:6],
-                "parking": [{k: l[k] for k in ("id", "cars", "open", "full_at", "walk_minutes")} for l in r["lots"][:8]],
+                "parking": [{k: l[k] for k in ("id", "cars", "open", "full_at", "walk_minutes", "out_minutes", "rule")} for l in r["lots"][:10]],
                 "shuttles": [{"name": x["name"], "buses": x["buses"], "before": {k: v for k, v in x["before"].items() if k != "line"},
                               "after": {k: v for k, v in x["after"].items() if k != "line"}} for x in r["shuttles"]]}
     if r["shifts"]:
