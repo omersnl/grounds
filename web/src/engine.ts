@@ -27,6 +27,8 @@ export function startEngine(onState: (s: EngineState) => void): void {
   };
 }
 
+export const engineBroken = () => state.broken;
+
 export function engine<T>(name: string, body: unknown, progress?: Wait["progress"]): Promise<T> {
   if (!worker || state.broken) return Promise.reject(new Error("The simulator couldn't start in this browser. The recorded games still work."));
   return new Promise<T>((resolve, reject) => {

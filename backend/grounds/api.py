@@ -23,7 +23,7 @@ from .agent.prompt import brief_text
 from .campus import get_campus
 from .live import LiveBuses, Offline
 from .places import neighbourhood
-from .scenario import MEASURES, DayType, Scenario, Strict
+from .scenario import MEASURES, DayType, Role, Scenario, Strict
 from .service import Busy, Service, UnknownPlace
 
 log = logging.getLogger("grounds")
@@ -161,6 +161,7 @@ class Question(Strict):
     day_type: DayType = "academic"
     weekend: bool = False
     near: str | None = Field(None, max_length=80)
+    role: Role = "fan"                       # the same question gets different advice
     scenario: Scenario | None = None         # what's on screen, so "the game" means something
 
 
@@ -177,12 +178,12 @@ def ask(q: Question, request: Request):
     by = "rules"
     if ai_ready():
         try:
-            out, by = claude.answer(q.text, here, q.minute, today, service, now=q.scenario), "claude"
+            out, by = claude.answer(q.text, here, q.minute, today, service, now=q.scenario, role=q.role), "claude"
         except (anthropic.APIStatusError, anthropic.APIConnectionError) as err:
             log.warning("Claude unavailable, using rules: %s", type(err).__name__)
-            out = rules.answer(q.text, here, q.minute, today, service, q.scenario)
+            out = rules.answer(q.text, here, q.minute, today, service, q.scenario, q.role)
     else:
-        out = rules.answer(q.text, here, q.minute, today, service, q.scenario)
+        out = rules.answer(q.text, here, q.minute, today, service, q.scenario, q.role)
     service.store.log_question(q.text, by, out["tools"], int((time.monotonic() - started) * 1000))
     return out | {"by": by}
 

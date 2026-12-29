@@ -348,7 +348,7 @@ def simulate(s: Scenario, detail: bool = True) -> dict:
         "occupancy": {"usual": np.rint(usual.occupancy).astype(int).tolist(), "scenario": None},
         "routes": route_report(campus, usual, day, s),
         "event": None, "agents": None, "lots": [], "shuttles": [], "roads": [], "hotspots": [],
-        "timeline": [], "lost": None, "metrics": None,
+        "timeline": [], "tips": [], "lost": None, "metrics": None,
     }
     occ = day.occupancy.copy()
     total, road_vc = walk_day, None
@@ -359,6 +359,8 @@ def simulate(s: Scenario, detail: bool = True) -> dict:
         occ[[b["id"] for b in campus.buildings].index(s.event.venue_id)] += ev.pop("inside")
         kpis = ev.pop("kpis")
         result |= ev
+        if s.event.attendees >= BIG:
+            result["tips"] = fan_tips(campus, s, result)
     else:
         kpis = day_kpis(campus, s, usual, day)
         width = campus.width * WEATHER[s.weather.kind]["width"]
@@ -605,6 +607,38 @@ def timeline(campus: Campus, s: Scenario, lots, spots, shuttles, end, clear, fir
     return sorted(out, key=lambda x: x["minute"])
 
 
+def fan_tips(campus: Campus, s: Scenario, r: dict) -> list[dict]:
+    """What one person going to the event can do about all this."""
+    out, hoops = [], at_jpj(s)
+    name = lambda l: campus.lot[l["id"]]["name"]
+    fills = lambda l: f"It fills around {l['full_at']}." if l["full_at"] else "It should not fill."
+    lots = sorted((l for l in r["lots"] if l["cars"] and l["rule"] not in ("pass", "closed")), key=lambda l: l["walk_minutes"] + l["out_minutes"])
+    if lots:
+        a, free = lots[0], next((l for l in lots[1:] if l["rule"] == "free"), None)
+        text = f"{name(a)}{', which is free,' if a['rule'] == 'free' else ''} is a {a['walk_minutes']} minute walk and needs no pass. {fills(a)}"
+        if free and a["rule"] != "free":
+            text += f" {name(free)} is free, and a {free['walk_minutes']} minute walk."
+        out.append({"do": "Park", "text": text})
+    full = min((l for l in lots if l["full_at"]), key=lambda l: l["full_minute"], default=None)
+    way_in = next((x for x in r["roads"] if x["minute"] < s.event.start and x["peak_in"] >= 1), None)
+    if way_in:
+        out.append({"do": "Arrive", "text": f"Be parked well before {way_in['time']}, when traffic on {way_in['name']} is worst."})
+    elif full:
+        out.append({"do": "Arrive", "text": f"Aim for before {full['full_at']}, when {name(full)} fills."})
+    crush, gone = next((h for h in r["hotspots"] if h["phase"] == "leaving" and h["crowded"]), None), r["event"]["end"] + r["metrics"]["clear_minutes"]
+    cap = lambda x: x[0].upper() + x[1:]
+    text = f"{cap(the(crush['name']))} is crowded until about {crush['crowded'][1]}, so waiting inside until then skips the worst of the crowd. " if crush else ""
+    out.append({"do": "Leave", "text": f"{text}Most cars are gone by {clock(gone)}."})
+    watch = []
+    if hoops and s.copeley != "open":
+        watch.append("Copeley Road is closed for road works, so come another way." if s.copeley == "closed" else "Copeley Road is down to one way for road works.")
+    if s.weather.kind != "clear":
+        watch.append(f"{'Heavy rain' if s.weather.kind == 'rain' else 'Snow'} slows both walking and driving, so allow extra time.")
+    if watch:
+        out.append({"do": "Watch for", "text": " ".join(watch)})
+    return out
+
+
 def road_report(campus: Campus, vc, jam_in, jam_out, start, end) -> list[dict]:
     named: dict[str, list[int]] = {}
     for i, e in enumerate(campus.edges):
@@ -618,9 +652,12 @@ def road_report(campus: Campus, vc, jam_in, jam_out, start, end) -> list[dict]:
         v = vc[ids]
         if v.max() < .75:
             continue
-        rows.append({"name": name, "peak_in": round(float(v[:, before].max()), 2), "peak_out": round(float(v[:, after].max()), 2),
+        worst, t = np.unravel_index(int(v.argmax()), v.shape)
+        spot = campus.edges[ids[worst]]
+        mid = campus.xy[[spot["a"], spot["b"]]].mean(0)
+        rows.append({"name": name, "minute": int(TIME[t]), "lon": round(mid[0] / MX, 5), "lat": round(mid[1] / MY, 5), "peak_in": round(float(v[:, before].max()), 2), "peak_out": round(float(v[:, after].max()), 2),
                      "delay_in": round(float(jam_in[ids].max())), "delay_out": round(float(jam_out[ids].max())),
-                     "time": clock(TIME[int(v.max(0).argmax())])})
+                     "time": clock(TIME[t])})
     return sorted(rows, key=lambda r: -max(r["peak_in"], r["peak_out"]))[:8]
 
 

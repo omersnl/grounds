@@ -33,10 +33,11 @@ export type Result = {
   routes: { id: string; name: string; running: boolean; suspended: boolean; riders: number; riders_usual: number; peak_load: number; peak_usual: number; peak_at: string }[];
   event: { venue: string; end: number; modes: Record<string, number>; cars: number } | null;
   hotspots: Hotspot[];
-  roads: { name: string; peak_in: number; peak_out: number; delay_in: number; delay_out: number; time: string }[];
+  roads: { name: string; minute: number; lon: number; lat: number; peak_in: number; peak_out: number; delay_in: number; delay_out: number; time: string }[];
   lots: { id: string; cars: number; open: number; full_at: string | null; walk_minutes: number; out_minutes: number; rule: string; fill: number[] }[];
   shuttles: { name: string; buses: number; trip_minutes: number; before: Wait; after: Wait }[];
   shifts: { id: string; name: string; usual: number; now: number; hour: string }[];
+  tips?: { do: string; text: string }[];
   timeline: { minute: number; time: string; text: string }[]; lost: Record<string, number> | null; metrics: Metrics | null;
   notes: string[]; walk: Flow; road_load?: Flow;
   agents: { routes: { p: number[]; t: number[] }[]; trips: [number, number, number][]; each_walker: number } | null;
@@ -55,7 +56,7 @@ export type Action =
   | { type: "scenario"; id: string; scenario: Scenario }
   | { type: "places"; places: Place[]; minute: number }
   | { type: "focus"; id: string; minute?: number };
-export type Answer = { answer: string; actions: Action[]; by: string };
+export type Answer = { answer: string; actions: Action[]; tools: string[]; by: string };
 export type Neighbour = { id: string; rel: string; minutes: number | null; type: string; name: string; lon: number | null; lat: number | null };
 export type GraphNode = { id: string; type: string; name: string; links: Neighbour[]; lines: string[] };
 
@@ -63,3 +64,5 @@ export type Base = {
   buildings: [string | 0, number, ...number[][]][]; green: number[][][]; water: number[][][]; streams: number[][];
   roads: [number, number[]][]; rail: number[][]; parking: [string, number[]][];
 };
+
+export type Role = "fan" | "staff";
