@@ -8,10 +8,15 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import time
 from pathlib import Path
 
 import httpx
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+from grounds.campus import get_campus                                    # noqa: E402
+from grounds.places import crow_minutes                                 # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "demo"
@@ -24,6 +29,19 @@ QUESTIONS = [("fan", "Where should I park without a pass?"), ("fan", "When shoul
              ("staff", "What would help the most?"), ("staff", "How busy is Clemons at 9 PM?")]
 OTHERS = [PLAIN, PLAIN | {"day_type": "exam", "closed_buildings": ["shannon-library"]},
           PLAIN | {"weather": {"kind": "snow", "start": 0, "end": 1560}}, PLAIN | {"suspended_routes": ["gold"]}]
+
+
+def places() -> dict:
+    """Walking times and study places, for the preview where Claude answers but nothing can be simulated."""
+    campus = get_campus()
+    main = [b for b in campus.buildings if b["kind"] != "apartment"]
+    nodes = [campus.walk_node(b) for b in main]
+    study = {}
+    for b in main:
+        if b["study"]:
+            away, name = min((crow_minutes(b, f), f["name"]) for f in campus.food)
+            study[b["id"]] = {"quiet": b["study"]["quiet"], "note": b["study"]["note"], "food": name, "food_minutes": max(1, round(away))}
+    return {"ids": [b["id"] for b in main], "walk": [[min(999, round(float(m))) for m in campus.walk.tree(n)[0][nodes]] for n in nodes], "study": study}
 
 
 def main() -> None:
@@ -62,6 +80,7 @@ def main() -> None:
     for b in campus["buildings"]:
         if b["kind"] != "apartment":
             tape["graph"][b["id"]] = api.get(f"/api/graph/{b['id']}").json()
+    (OUT / "places.json").write_text(json.dumps(places(), separators=(",", ":")))
     (OUT / "tape.json").write_text(json.dumps(tape, separators=(",", ":")))
     print(len(tape["runs"]), "runs,", len(tape["advice"]), "plans")
 
