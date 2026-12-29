@@ -5,12 +5,13 @@ Claude through the same cases (this costs money).
 """
 import os
 import sys
+from datetime import datetime
 
 import pytest
 from pydantic import ValidationError
 
 from grounds.agent import claude, rules
-from grounds.agent.prompt import tool_list
+from grounds.agent.prompt import question_text, tool_list
 from grounds.agent.tools import TOOLS
 from grounds.campus import get_campus
 
@@ -118,11 +119,21 @@ def test_claude_loop_runs_tools_and_reports_bad_input():
     use = lambda i, name, args: Block(type="tool_use", id=i, name=name, input=args)
     fake = FakeClaude(
         Block(stop_reason="tool_use", content=[use("a", "find_place", {"query": "jpj"}), use("b", "how_busy", {"building_id": "x", "minute": 99999})]),
-        Block(stop_reason="end_turn", content=[Block(type="text", text="JPJ is on Massie Road.")]))
+        Block(stop_reason="end_turn", model="claude-haiku-5-5", content=[Block(type="text", text="JPJ is on Massie Road.")]))
     out = claude.answer("Where is JPJ?", here, 840, WEEKDAY, None, client=fake)
     results = fake.sent[1][-1]["content"]
     assert [r["tool_use_id"] for r in results] == ["a", "b"] and results[1]["is_error"]
+    assert out["model"] == "claude-haiku-5-5"
     assert out["answer"].startswith("JPJ") and out["actions"][0]["id"] == "john-paul-jones-arena"
+
+
+def test_claude_is_told_the_real_date_and_the_date_of_the_game(jpj):
+    game = get_campus().jpj["games"][0]
+    now = jpj.model_copy(update={"title": f"{game['opponent']} at JPJ"})
+    text = question_text("What should we do?", {}, 1032, WEEKDAY, now, real=datetime(2026, 12, 29, 16, 53))
+    assert "real date and time is Tuesday, December 29, 2026, 4:53 PM" in text and "map is set to 5:12 PM" in text
+    assert f"That game is on {datetime.fromisoformat(game['date']):%A, %B %-d, %Y}." in text
+    assert "That game is on" not in question_text("Where can I study?", {}, 1032, WEEKDAY, None)
 
 
 def test_claude_refusal_runs_nothing():

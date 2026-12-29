@@ -34,7 +34,7 @@ def answer(question: str, here: dict, minute: int, today: dict, service: Service
             return {"answer": "I can't help with that one. Ask me about getting around, studying or events on Grounds.", "actions": [], "tools": used}
         if reply.stop_reason != "tool_use":
             text = "\n\n".join(b.text for b in reply.content if b.type == "text").strip()
-            return {"answer": text or "I couldn't work that out. Try rewording it.", "actions": actions, "tools": used}
+            return {"answer": text or "I couldn't work that out. Try rewording it.", "actions": actions, "tools": used, "model": reply.model}
         messages.append({"role": "assistant", "content": reply.content})
         results = []
         for block in reply.content:
@@ -53,8 +53,9 @@ def answer(question: str, here: dict, minute: int, today: dict, service: Service
     return {"answer": "That took more steps than I allow. Try asking for one thing at a time.", "actions": actions, "tools": used}
 
 
-def brief(text: str, client: anthropic.Anthropic | None = None) -> str:
-    """One plain reply to a prepared prompt. Empty if Claude declines."""
+def brief(text: str, client: anthropic.Anthropic | None = None) -> dict:
+    """One plain reply to a prepared prompt, and the model that wrote it. The answer is empty if Claude declines."""
     client = client or anthropic.Anthropic(timeout=60, max_retries=2)
     reply = send(client, max_tokens=4000, messages=[{"role": "user", "content": text}])
-    return "" if reply.stop_reason == "refusal" else "\n\n".join(b.text for b in reply.content if b.type == "text").strip()
+    text = "" if reply.stop_reason == "refusal" else "\n\n".join(b.text for b in reply.content if b.type == "text").strip()
+    return {"answer": text, "model": reply.model}

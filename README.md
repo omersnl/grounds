@@ -33,7 +33,7 @@ Questions work out of the box with a small rule parser. To let Claude answer the
 ANTHROPIC_API_KEY=your key
 ```
 
-Then run `docker compose up --build` and ask something. The note under the answer says "Answered by AI" when Claude wrote it. If it says "built-in rules", `docker compose logs app` shows why, for example `AuthenticationError` for a mistyped key.
+Then run `docker compose up --build` and ask something. The note under the answer names the model, such as "Answered by Claude Haiku 5.5", when Claude wrote it. If it says "built-in rules", `docker compose logs app` shows why, for example `AuthenticationError` for a mistyped key.
 
 It uses `claude-haiku-5-5`, the cheapest current model. A question makes two or three calls and should cost well under a cent. To use another model, add a line such as `GROUNDS_MODEL=claude-opus-5-6`, which costs about 40 times as much per token.
 
