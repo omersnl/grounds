@@ -59,6 +59,12 @@ def test_follow_ups_change_the_game_on_screen(question, tool, expected, jpj):
     assert {k: dig(args, k) for k in expected} == expected
 
 
+def test_a_question_about_the_game_on_screen_never_becomes_football(jpj):
+    assert rules.parse("How do I get home from the game?", 840, WEEKDAY, jpj) is None
+    _, args = rules.parse("What if the Gold Line is suspended during the game?", 840, WEEKDAY, jpj)
+    assert args["event"]["attendees"] == 13_000 and args["suspended_routes"] == ["gold"]
+
+
 def test_parking_answer_names_a_lot_the_reader_can_use(service, jpj):
     text = rules.answer("Where should I park?", get_campus().building["rotunda"], 840, WEEKDAY, service, jpj)["answer"]
     assert "Garage" in text and "forecast" in text

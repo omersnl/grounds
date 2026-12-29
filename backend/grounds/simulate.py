@@ -776,6 +776,8 @@ def recommend(s: Scenario, result: dict, progress=lambda done, note: None) -> di
         steps.append({"measure": pick, "title": MEASURES[pick], "needs": NEEDS[pick], "saves": round(saved, 1)})
     plan = {"measures": sorted([*s.measures, *chosen]), "steps": steps, "before": now, "after": best["metrics"], "effects": effects(now, best["metrics"]),
             "kpis": best["kpis"]} if steps else None
+    if plan and {"stagger_exit", "early_doors"} & set(chosen):
+        plan["note"] = "Extra time fans choose to spend at the venue, before or after, is not counted as lost."
     return {"options": options, "plan": plan, "runs": runs}
 
 

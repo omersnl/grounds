@@ -85,6 +85,7 @@ def parse(question: str, minute: int, today: dict, now: Scenario | None = None) 
         change = scene(q, clocks, n, base)
         if intent or named or change:
             return intent or "run_scenario", {**base, **change, "title": question.strip()[:110]}
+    elsewhere = shown and not fresh                 # "the game" means the one on screen, which this question does not change
     routes = [r["id"] for r in get_campus().routes if re.search(rf"\b{r['id']}\b", q)]
     if routes and re.search(r"suspend|cancel|stop|without|cut|down", q):
         s["suspended_routes"] = routes
@@ -97,7 +98,10 @@ def parse(question: str, minute: int, today: dict, now: Scenario | None = None) 
         near = [t for pos, t in clocks if 0 <= pos - storm.start() < 45]
         s["weather"] = {"kind": kind, "start": near[0] if near else 0}
     game = re.search(r"football|basketball|game|playing|concert|scott stadium|jpj|john paul jones", q)
-    if game and not closing:
+    if elsewhere and game:
+        if s.get("suspended_routes") or s.get("closed_buildings"):
+            s = {**base, **s, **{k: shown[k] for k in day}}
+    elif game and not closing:
         hoops = bool(re.search(r"basketball|jpj|john paul jones", q))
         rain_at = s.get("weather", {}).get("start")
         kick = [t for pos, t in clocks if t != rain_at] or [1140 if hoops else 900]
@@ -237,6 +241,8 @@ def _plan(r):
     worse = next((o for o in r["each_measure_alone"][::-1] if o["lost"] > p["before"]["lost"] + 1), None)
     if worse:
         text += f" One to avoid: {low(worse['title'])}. It makes things worse here."
+    if p.get("note"):
+        text += f" {p['note']}"
     return text + " This is a forecast from the model, not observed data."
 
 

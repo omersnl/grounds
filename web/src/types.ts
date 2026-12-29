@@ -45,7 +45,7 @@ export type Metrics = { lost: number; crowding: number; clear_minutes: number; s
 export type Effect = { what: string; change: number; unit: string; better: boolean };
 export type Advice = {
   options: { measure: string; title: string; needs: string; effects: Effect[]; lost: number }[];
-  plan: { measures: string[]; steps: { measure: string; title: string; needs: string; saves: number }[]; before: Metrics; after: Metrics; effects: Effect[] } | null;
+  plan: { measures: string[]; steps: { measure: string; title: string; needs: string; saves: number }[]; before: Metrics; after: Metrics; effects: Effect[]; note?: string } | null;
   runs: number;
 };
 /** The in-browser simulator, while it downloads and once it runs. */
