@@ -798,7 +798,7 @@ def effects(now: dict, then: dict) -> list[dict]:
     return out
 
 
-def recommend(s: Scenario, result: dict, progress=lambda done, note: None) -> dict:
+def recommend(s: Scenario, result: dict, progress=lambda done, note: None, *, trial=None) -> dict:
     """Find a short list of measures that work together.
 
     First each measure runs alone. Then the best one is kept and the others are tried on
@@ -813,7 +813,7 @@ def recommend(s: Scenario, result: dict, progress=lambda done, note: None) -> di
         nonlocal runs
         runs += 1
         progress(runs, MEASURES[measures[-1]])
-        return simulate(s.model_copy(update={"measures": sorted([*s.measures, *measures])}), detail=False)
+        return (trial or simulate)(s.model_copy(update={"measures": sorted([*s.measures, *measures])}), detail=False)
 
     alone = {m: attempt([m]) for m in measures_for(s)}
     options = [{"measure": m, "title": MEASURES[m], "needs": NEEDS[m], "effects": effects(now, r["metrics"]), "lost": r["metrics"]["lost"]} for m, r in alone.items()]

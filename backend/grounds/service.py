@@ -5,13 +5,16 @@ import gzip
 import hashlib
 import json
 import os
-from threading import BoundedSemaphore, Lock
+from collections import deque
+from contextlib import contextmanager
+from pathlib import Path
+from threading import Condition, Lock
 
 from .campus import DATA, get_campus
 from .planning import Analysis, analyze
 from .scenario import Scenario
 from .simulate import recommend, simulate
-from .store import Store, make_store
+from .store import MemoryStore, Store, make_store
 
 MODEL = "5"                                   # bump when simulation results should change
 _data_tag = hashlib.sha256(DATA.read_bytes()).hexdigest()[:6]
@@ -28,7 +31,12 @@ class UnknownPlace(ValueError):
 class Service:
     def __init__(self, store: Store | None = None):
         self.store = store or make_store()
-        self.slots = BoundedSemaphore(int(os.environ.get("SIM_SLOTS", "2")))
+        self.slots = max(1, int(os.environ.get("SIM_SLOTS", "2")))
+        self.queue = deque()
+        self.available = Condition()
+        self.summaries = MemoryStore(limit=128)
+        directory = os.environ.get("GROUNDS_FORECASTS")
+        self.baked = {p.name: p for p in Path(directory).iterdir() if p.is_file()} if directory else {}
         self.running: dict[str, Lock] = {}
         self.guard = Lock()
 
@@ -47,28 +55,71 @@ class Service:
         if s.event and s.event.venue_id in s.closed_buildings:
             raise UnknownPlace("The event is in a building you closed")
 
-    def _once(self, key: str, s: Scenario, work) -> bytes:
-        found = self.store.get(key)
-        if found:
+    def saved(self, key: str) -> bytes | None:
+        # Only read filenames indexed at startup, including for user-supplied share IDs.
+        path = self.baked.get(key)
+        return path.read_bytes() if path else self.store.get(key)
+
+    @contextmanager
+    def _slot(self):
+        """FIFO per simulation, so a comparison yields to waiting games between trials."""
+        ticket = object()
+        with self.available:
+            self.queue.append(ticket)
+            self.available.notify_all()
+            if not self.available.wait_for(lambda: self.slots and self.queue[0] is ticket, timeout=20):
+                self.queue.remove(ticket)
+                self.available.notify_all()
+                raise Busy
+            self.queue.popleft()
+            self.slots -= 1
+            self.available.notify_all()
+        try:
+            yield
+        finally:
+            with self.available:
+                self.slots += 1
+                self.available.notify_all()
+
+    def _once(self, key: str, s: Scenario, work, *, summary=False, batch=False) -> bytes:
+        lookup = self.summaries.get if summary else self.saved
+        target = self.summaries if summary else self.store
+        if found := lookup(key):
             return found
         with self.guard:
             lock = self.running.setdefault(key, Lock())
-        with lock:                             # a second identical request waits here, then hits the store
+        with lock:
             try:
-                found = self.store.get(key)
-                if found:
+                if found := lookup(key):
                     return found
-                if not self.slots.acquire(timeout=20):
-                    raise Busy
-                try:
-                    body = gzip.compress(json.dumps(work(), separators=(",", ":")).encode(), 5)
-                finally:
-                    self.slots.release()
-                self.store.put(key, s.model_dump(), body)
+
+                def encode():
+                    return gzip.compress(json.dumps(work(), separators=(",", ":")).encode(), 5)
+
+                if batch:  # individual trials acquire their own slots
+                    body = encode()
+                else:
+                    with self._slot():
+                        body = encode()
+                target.put(key, s.model_dump(), body)
                 return body
             finally:
                 with self.guard:
                     self.running.pop(key, None)
+
+    def _trial(self, s: Scenario, *, detail=False) -> dict:
+        """Reuse small metrics across advice, budget searches and attendance sweeps."""
+        assert not detail
+        body = self.saved(self.key(s))
+        if body:
+            r = json.loads(gzip.decompress(body))
+            return {"metrics": r["metrics"], "kpis": r["kpis"]}
+
+        def compute():
+            r = simulate(s, detail=False)
+            return {"metrics": r["metrics"], "kpis": r["kpis"]}
+        key = self.key(s, "summary")
+        return json.loads(gzip.decompress(self._once(key, s, compute, summary=True)))
 
     def run(self, s: Scenario) -> bytes:
         self.check(s)
@@ -78,10 +129,12 @@ class Service:
     def run_dict(self, s: Scenario) -> dict:
         return json.loads(gzip.decompress(self.run(s)))
 
-    def advice(self, s: Scenario) -> bytes:
+    def advice(self, s: Scenario, progress=lambda done, note: None) -> bytes:
         self.check(s)
-        return self._once(self.key(s, "advice"), s, lambda: recommend(s, simulate(s, detail=False)))
+        return self._once(self.key(s, "advice"), s, lambda: recommend(
+            s, self._trial(s), progress, trial=self._trial), batch=True)
 
     def analysis(self, req: Analysis, progress=lambda done, note: None) -> bytes:
         self.check(req.scenario)
-        return self._once(self.key(req.scenario, req.tag()), req.scenario, lambda: analyze(req, progress))
+        return self._once(self.key(req.scenario, req.tag()), req.scenario, lambda: analyze(
+            req, progress, trial=self._trial), batch=True)

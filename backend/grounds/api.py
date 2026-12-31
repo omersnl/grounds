@@ -109,7 +109,7 @@ def zipped(body: bytes, request: Request, cache: str) -> Response:
 
 @app.get("/api/health")
 def health():
-    return {"ok": service.store.ping(), "ai": bool(ai_ready())}
+    return {"ok": service.store.ping(), "ai": bool(ai_ready()), "prepared_games": sum(k.endswith("-advice") for k in service.baked)}
 
 
 @app.get("/api/campus")
@@ -130,7 +130,7 @@ def run(s: Scenario, request: Request):
 
 @app.get("/api/scenarios/{key}")
 def saved(key: str, request: Request):
-    body = service.store.get(key) if len(key) < 60 else None
+    body = service.saved(key) if len(key) < 60 else None
     if not body:
         raise HTTPException(404, "That scenario has expired. Run it again.")
     return zipped(body, request, "public, max-age=86400")
