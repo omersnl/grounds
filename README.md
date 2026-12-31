@@ -6,6 +6,15 @@ An interactive campus digital twin for simulating and optimizing game-day operat
 
 For the 14,000-person SMU scenario at JPJ, the Python model estimates **30.2 minutes of delay per fan**. Adding a postgame program, opening overflow lots and opening doors earlier brings the estimate to **13.5 minutes**. Voluntary extra time spent at the venue is excluded. These numbers describe a simulation. Field validation is pending.
 
+Before changes:
+
+<img width="1091" height="880" alt="Screenshot 2026-12-31 at 1 17 40 PM" src="https://github.com/user-attachments/assets/b10d3ae3-e71f-4ead-9054-085e5411e9de" />
+
+After changes:
+
+<img width="1078" height="885" alt="Screenshot 2026-12-31 at 1 17 58 PM" src="https://github.com/user-attachments/assets/512f8002-23bb-435e-bae9-12137a5c28f2" />
+
+
 **Everything about crowds is a model estimate, not a live count.** UVA does not publish occupancy. The map, bus stops and paths are real; [what's real and what's estimated](#whats-real-and-whats-estimated) lists the rest. This is an independent student project, not affiliated with UVA.
 
 ## Run it
