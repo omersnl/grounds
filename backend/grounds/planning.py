@@ -43,7 +43,8 @@ def costs(s):
     }
 
 
-def analyze(req: Analysis, progress=lambda done, note: None):
+def analyze(req: Analysis, progress=lambda done, note: None, *, trial=None):
+    trial = trial or simulate
     s, limits = req.scenario, req.limits
     if limits is None:
         # The full range is a sensitivity check, with the current plan held fixed.
@@ -56,7 +57,7 @@ def analyze(req: Analysis, progress=lambda done, note: None):
         for count in counts:
             progress(len(rows) + 1, "Testing attendance")
             event = s.event.model_copy(update={"attendees": count})
-            m = simulate(s.model_copy(update={"event": event}), detail=False)["metrics"]
+            m = trial(s.model_copy(update={"event": event}), detail=False)["metrics"]
             rows.append({"attendance": count, "delay": m["lost"], "clear": m["clear_minutes"]})
         return {"samples": rows}
 
@@ -70,7 +71,7 @@ def analyze(req: Analysis, progress=lambda done, note: None):
                 continue
             runs += 1
             progress(runs, "Comparing feasible plans")
-            delay = simulate(s.model_copy(update={"measures": list(subset)}), detail=False)["metrics"]["lost"]
+            delay = trial(s.model_copy(update={"measures": list(subset)}), detail=False)["metrics"]["lost"]
             if not subset:
                 baseline = delay
             candidate = (delay, dollars, staff, buses, subset)

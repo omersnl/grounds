@@ -7,7 +7,6 @@ from grounds.campus import get_campus
 from grounds.scenario import Scenario
 from grounds.planning import Analysis
 from grounds.service import Service
-from grounds.simulate import recommend, simulate
 from grounds.store import MemoryStore
 
 service = Service(MemoryStore(limit=40))
@@ -24,9 +23,7 @@ def run(a):
 
 def advice(a, progress):
     s = Scenario.model_validate(a["scenario"])
-    service.check(s)
-    return json.loads(gzip.decompress(
-        service._once(service.key(s, "advice"), s, lambda: recommend(s, simulate(s, detail=False), progress))))
+    return json.loads(gzip.decompress(service.advice(s, progress)))
 
 
 def ask(a):

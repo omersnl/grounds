@@ -10,8 +10,12 @@ WORKDIR /app
 COPY backend/ backend/
 RUN pip install --no-cache-dir ./backend
 COPY data/campus/ data/campus/
+ENV GROUNDS_DATA=/app/data/campus/campus.json
+COPY pipeline/precompute_games.py pipeline/
+RUN OPENBLAS_NUM_THREADS=1 python pipeline/precompute_games.py /app/forecasts
+ENV GROUNDS_FORECASTS=/app/forecasts
 COPY --from=web /web/dist web/dist
-ENV GROUNDS_DATA=/app/data/campus/campus.json GROUNDS_WEB=/app/web/dist
+ENV GROUNDS_WEB=/app/web/dist
 RUN useradd --system grounds
 USER grounds
 EXPOSE 8000
