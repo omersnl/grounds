@@ -1,3 +1,4 @@
+import Planning from "./Planning";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEMO, ask, explain, fingerprint, getAdvice, loadBase, loadBuses, loadCampus, loadNetwork, openScenario, runScenario } from "./api";
 import Answer from "./Answer";
@@ -111,12 +112,12 @@ export default function App() {
 
   useEffect(() => {
     work("Loading Grounds", async () => {
+      if (DEMO) startEngine(setSim); // A missing or expired recording can fall back to the worker.
       const [campus, base, network] = await Promise.all([loadCampus(), loadBase(), loadNetwork()]);
       const shared = DEMO ? null : new URLSearchParams(location.search).get("s");
       const first = shared ? await openScenario(shared).catch(() => runScenario(fromGame(nextGame(campus.games)))) : await runScenario(fromGame(nextGame(campus.games)));
       setData({ campus, base, network });
       show(first, campus);
-      if (DEMO) startEngine(setSim);                       // after the first picture, so it never holds that up
     });
   }, [work, show]);
 
@@ -253,6 +254,7 @@ export default function App() {
           : <section className="answer"><h2>{result.scenario.title}</h2>
               <dl className="kpis">{result.kpis.map((k) => <div key={k.label}><dt>{k.label}</dt><dd>{k.value}</dd><dd>{k.detail}</dd></div>)}</dl>
               <p className="note">Estimates from a model, not real counts.</p></section>}
+        {big && !editing && role === "staff" && !locked && <Planning key={fingerprint(bare(result.scenario))} result={result} names={data.campus.measures} busy={!!busy} onRun={run} />}
         <details className="more"><summary>See all the numbers</summary>
           <Results campus={data.campus} result={result} busy={!!busy} onTime={(m) => { setPlaying(false); setMinute(m); }} onEdit={() => setEditing(true)}
             onSpot={(h) => { setView("walking"); setMinute(h.minute); setPlaying(false); fly(h, 16.8); }} />

@@ -2,7 +2,9 @@
 
 An interactive campus digital twin for simulating and optimizing game-day operations at the University of Virginia.
 
-In a simulated 14,000-attendee basketball game, Grounds identified three operational interventions that reduced estimated average congestion-related delay from 33 to 16 minutes per attendee.
+[Open the browser demo](https://omersnl.github.io/grounds/)
+
+For the 14,000-person SMU scenario at JPJ, the Python model estimates **30.2 minutes of delay per fan**. Adding a postgame program, opening overflow lots and opening doors earlier brings the estimate to **13.5 minutes**. Voluntary extra time spent at the venue is excluded. These numbers describe a simulation. Field validation is pending.
 
 **Everything about crowds is a model estimate, not a live count.** UVA does not publish occupancy. The map, bus stops and paths are real; [what's real and what's estimated](#whats-real-and-whats-estimated) lists the rest. This is an independent student project, not affiliated with UVA.
 
@@ -85,6 +87,44 @@ This finds a good plan in about 15 runs instead of trying every combination. It 
 
 Time fans choose to spend at the arena, such as staying for a program after the game or coming early, does not count as lost. Counting it would shrink or cancel what those two measures save.
 
+## Staff planning
+
+Select **I'm UVA staff → Budget and attendance scenarios**. The default recommendation above the panel is unconstrained. The panel runs only on request, through the same Python code in FastAPI and the demo worker.
+
+- **Compare plans** starts from the original event and evaluates every combination of up to three eligible changes within your dollar, headcount and additional bus limits, including doing nothing. The lowest modeled delay wins, then lower spending, staff and bus counts break ties. Click **Show this plan on the map** to simulate it. Prices, staffing and fleet sizes are examples in `backend/grounds/planning.py`.
+- **Test attendance** uses the plan on the map. It reruns the model at −10%, −5%, baseline, +5% and +10% attendance, clipping to the large-event range and JPJ seating capacity for in-capacity games. Duplicate counts are removed. This is a sensitivity range. It has no statistical coverage guarantee. Each attendance count uses the model's usual reproducible random seed.
+- Passes are assumed for 40% of arriving cars at JPJ and 20% at other large events with reserved lots. Pass holders try reserved lots first. Remaining demand uses public lots. Empty reserved spaces stay unavailable to the general public. The model does not assign individual permits to particular lots or infer student or accessible parking eligibility.
+
+## Field validation
+
+1. Before tipoff, set the game conditions and download a forecast from the staff panel. Archive the original file with the date and event. The exported time is when the file was saved.
+2. Create a blank observation sheet using Python from the repository root.
+
+   ```bash
+   python pipeline/validate_forecast.py forecast.json > observations.csv
+   ```
+
+3. Enter observed minutes and a source (date, observer or agency, sampling method and sample size). Leave unknowns blank. Use a single row per metric and location.
+
+   | Metric | Measurement |
+   |---|---|
+   | fill_minute | First time a lot reaches 97% of available spaces, in local minutes since midnight. Enter `never` only if monitored throughout. |
+   | walk_minutes | Uncongested walking time from the lot to the venue gate under the chosen weather conditions |
+   | wait_minutes | Average postgame wait for the named shuttle line |
+   | clear_minutes | Minutes from event end until 95% of departing cars have cleared the network |
+
+4. Compare the frozen predictions with measurements.
+
+   ```bash
+   python pipeline/validate_forecast.py forecast.json observations.csv > comparison.csv
+   ```
+
+The report flags false alarms and missed fills separately from numerical errors. Keep calibration games separate from validation games. Test fixtures are synthetic and provide no evidence of forecast accuracy.
+
+## Public backend
+
+The Docker image serves the React production build and FastAPI together. It accepts `PORT` (default 8000). Use the included `render.yaml` with Render Blueprints on the branch containing these changes. It requests one free web service with manual deploys, one simulation slot, a bounded memory cache and no paid AI or database. Check `/api/health` and run a custom game after deployment. The free service may need to wake up. Without Postgres, cached scenarios and share links can expire on eviction or restart. Keep credentials out of the web build.
+
 ## What's real and what's estimated
 
 | Real | Estimated |
@@ -102,6 +142,15 @@ One outside check so far: the model puts about 37,000 people on Grounds on a wee
 ```bash
 cd backend && pytest                       # add TEST_DATABASE_URL to cover Postgres
 RUN_AI_EVALS=1 pytest -k claude_evals      # same questions through Claude; costs money
+```
+
+For end-to-end tests, start the full app on port 8000, then run the following in a second terminal. To test the browser demo instead, set `GROUNDS_URL` to its local address. The browser workflow tests both modes with no recorded runs in the worker test.
+
+```bash
+cd web
+npm ci
+npx playwright install chromium
+npm run test:e2e
 ```
 
 ## Scaling

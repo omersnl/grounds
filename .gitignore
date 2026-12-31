@@ -11,3 +11,5 @@ backend/.cache/
 data/demo/
 web/dist-demo/
 data/engine/
+web/test-results/
+web/playwright-report/

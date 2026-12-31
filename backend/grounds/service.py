@@ -8,11 +8,12 @@ import os
 from threading import BoundedSemaphore, Lock
 
 from .campus import DATA, get_campus
+from .planning import Analysis, analyze
 from .scenario import Scenario
 from .simulate import recommend, simulate
 from .store import Store, make_store
 
-MODEL = "4"                                   # bump when simulation results should change
+MODEL = "5"                                   # bump when simulation results should change
 _data_tag = hashlib.sha256(DATA.read_bytes()).hexdigest()[:6]
 
 
@@ -80,3 +81,7 @@ class Service:
     def advice(self, s: Scenario) -> bytes:
         self.check(s)
         return self._once(self.key(s, "advice"), s, lambda: recommend(s, simulate(s, detail=False)))
+
+    def analysis(self, req: Analysis, progress=lambda done, note: None) -> bytes:
+        self.check(req.scenario)
+        return self._once(self.key(req.scenario, req.tag()), req.scenario, lambda: analyze(req, progress))

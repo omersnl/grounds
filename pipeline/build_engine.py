@@ -23,7 +23,7 @@ OUT = ROOT / "data" / "engine"
 PYODIDE = "314.0.8"
 RUNTIME = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"]
 WHEELS = json.loads((ROOT / "web/engine/wheels.json").read_text())
-MODEL = ["__init__.py", "baseline.py", "campus.py", "paths.py", "places.py", "scenario.py", "service.py", "simulate.py", "store.py",
+MODEL = ["__init__.py", "baseline.py", "campus.py", "paths.py", "places.py", "planning.py", "scenario.py", "service.py", "simulate.py", "store.py",
          "agent/__init__.py", "agent/rules.py", "agent/tools.py"]
 
 

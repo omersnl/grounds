@@ -23,6 +23,7 @@ from .agent.prompt import brief_text
 from .campus import get_campus
 from .live import LiveBuses, Offline
 from .places import neighbourhood
+from .planning import Analysis
 from .scenario import MEASURES, DayType, Role, Scenario, Strict
 from .service import Busy, Service, UnknownPlace
 
@@ -139,6 +140,12 @@ def saved(key: str, request: Request):
 def buses(response: Response):
     response.headers["Cache-Control"] = "public, max-age=5"
     return {"basis": "observed", "buses": live.get()}
+
+
+@app.post("/api/analysis")
+def analysis(query: Analysis, request: Request):
+    run_limit.take(visitor(request))
+    return zipped(service.analysis(query), request, "no-store")
 
 
 @app.post("/api/advice")
