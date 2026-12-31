@@ -1,7 +1,7 @@
 import type { Advice, Result, Role, Scenario } from "./types";
 import { bare, low } from "./util";
 
-type Props = { role: Role; locked: boolean; briefing: string | null; onBrief: () => void; result: Result; before: Result | null; advice: Advice | null; progress: number; failed: boolean; busy: boolean; onRun: (s: Scenario) => void };
+type Props = { role: Role; locked: boolean; briefing: string | null; onBrief: () => void; result: Result; before: Result | null; advice: Advice | null; progress: { done: number; note: string } | null; partial: Advice["options"]; onRetry: () => void; failed: boolean; busy: boolean; onRun: (s: Scenario) => void };
 /** Plain names, and why each change moves the number. */
 const CHANGES: Record<string, { name: string; why: string }> = {
   stagger_exit: { name: "Hold a program after the game", why: "Some fans stay 30 minutes, so cars and walkers leave in waves instead of all at once." },
@@ -32,11 +32,13 @@ function Why({ before, after, measures, needs }: { before: Record<string, number
 }
 
 /** The one thing to take away: how bad it is, and how much each change would help. */
-export default function Answer({ role, locked, briefing, onBrief, result: r, before, advice, progress, failed, busy, onRun }: Props) {
+export default function Answer({ role, locked, briefing, onBrief, result: r, before, advice, progress, partial, onRetry, failed, busy, onRun }: Props) {
   const base = bare(r.scenario), plan = advice?.plan, on = r.scenario.measures;
+  const options = advice?.options ?? partial;
+  const bestSingle = partial.length ? Math.min(...partial.map(o => o.lost)) : null;
   const planned = !!plan && plan.measures.join() === on.join();
   const start = before?.metrics?.lost ?? plan?.before.lost ?? (on.length ? null : r.metrics?.lost ?? null);
-  const why = on.length > 0 && before?.lost && r.lost && <Why before={before.lost} after={r.lost} measures={on} needs={on.length === 1 ? advice?.options.find((o) => o.measure === on[0])?.needs : undefined} />;
+  const why = on.length > 0 && before?.lost && r.lost && <Why before={before.lost} after={r.lost} measures={on} needs={on.length === 1 ? options.find((o) => o.measure === on[0])?.needs : undefined} />;
   if (role === "fan") return (
     <section className="answer">
       <h2>{r.scenario.title}</h2>
@@ -50,19 +52,30 @@ export default function Answer({ role, locked, briefing, onBrief, result: r, bef
         <h2>{r.scenario.title}</h2>
         <p>Minutes the average fan loses to traffic, lines and crowds:</p>
         <div className="versus" role="group" aria-label="Compare with and without the changes">
-          <button aria-pressed={!on.length} disabled={busy || !on.length} onClick={() => onRun(base)}><b>{start === null ? "–" : Math.round(start)} min</b>If nothing changes</button>
+          <button aria-pressed={!on.length} disabled={busy || !on.length} onClick={() => onRun(base)}><b>{start === null ? "–" : mins(start)} min</b>If nothing changes</button>
           <button className="good" aria-pressed={planned} disabled={busy || !plan || planned} onClick={() => plan && onRun({ ...base, measures: plan.measures })}>
-            {plan ? <><b>{Math.round(plan.after.lost)} min</b>With the best {plan.steps.length > 1 ? `${plan.steps.length} changes` : "change"}</> : <><b>{advice || failed ? "–" : "…"}</b>{failed ? "Couldn't test changes" : advice ? "Nothing helps much" : progress ? `Testing changes, run ${progress}` : "Testing changes"}</>}</button>
+            {plan ? <><b>{mins(plan.after.lost)} min</b>With the best {plan.steps.length > 1 ? `${plan.steps.length} changes` : "change"}</>
+              : advice ? <><b>–</b>Nothing helps much</>
+              : bestSingle !== null ? <><b>{mins(bestSingle)} min</b>Best single change so far</>
+              : failed ? <><b>–</b>Comparison paused</>
+              : <><b>…</b>Testing changes</>}</button>
+        </div>
+        <div aria-live="polite" className="comparison-status">
+          {failed ? <><p>Comparison interrupted.{partial.length > 0 && " Completed estimates are shown below."}</p>
+            <button onClick={onRetry} disabled={busy}>Retry comparison</button></>
+          : plan ? <strong className="better">{mins(plan.before.lost - plan.after.lost)} min saved per fan with the recommended plan</strong>
+          : advice ? <p>No plan met the savings threshold.</p>
+          : <p>{progress ? `Run ${progress.done} · ${progress.note}` : "Preparing comparison…"}{partial.length > 0 && ` · ${partial.length} individual changes tested`}</p>}
         </div>
         {planned && why}
         {planned && plan?.note && <p className="note">{plan.note}</p>}
-        {advice && advice.options.length > 0 && <>
+        {options.length > 0 && <>
           <h3>Try one change at a time</h3>
-          <ul className="changes">{advice.options.map((o) => {
+          <ul className="changes">{options.map((o) => {
             const picked = on.length === 1 && on[0] === o.measure && !planned, by = o.lost - (start ?? o.lost);
             return <li key={o.measure}><button aria-pressed={picked} disabled={busy || picked} onClick={() => onRun({ ...base, measures: [o.measure] })}>
               <span>{CHANGES[o.measure]?.name ?? o.title}{plan?.measures.includes(o.measure) && plan.steps.length > 1 && <small> (in the best {plan.steps.length})</small>}</span>
-              <b className={by < -0.5 ? "better" : by > 0.5 ? "worse" : ""}>{Math.abs(by) <= 0.5 ? "No difference" : `${mins(Math.abs(by))} min ${by < 0 ? "saved" : "lost"}`}</b></button>{picked && why}</li>;
+              <b className={by < -0.05 ? "better" : by > 0.05 ? "worse" : ""}>{Math.abs(by) < 0.05 ? "No difference" : `${mins(Math.abs(by))} min ${by < 0 ? "saved" : "lost"}`}</b></button>{picked && why}</li>;
           })}</ul></>}
         {plan && !locked && (briefing ? <div className="reply" aria-live="polite"><p>{briefing}</p></div> : <button disabled={busy} onClick={onBrief}>Write a short briefing</button>)}
         <p className="note">Estimates from a model, not real counts.</p>

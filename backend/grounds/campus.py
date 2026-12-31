@@ -71,6 +71,7 @@ class Campus:
         length = np.array([e["len"] for e in self.edges])
         a = np.array([e["a"] for e in self.edges])
         b = np.array([e["b"] for e in self.edges])
+        self.midpoints = (self.xy[a] + self.xy[b]) / 2
         walk = np.array([e["walk"] for e in self.edges])
         drive = np.array([e["drive"] for e in self.edges])
         two_way = drive & ~np.array([e["oneway"] for e in self.edges])
@@ -95,11 +96,15 @@ class Campus:
         d = np.hypot(*(self.xy[nodes] - [place["lon"] * MX, place["lat"] * MY]).T)
         return int(nodes[d.argmin()])
 
+    @lru_cache(maxsize=4096)
+    def _nearest(self, lon: float, lat: float, drive: bool) -> int:
+        return self.nearest_raw({"lon": lon, "lat": lat}, self._drive_nodes if drive else self._walk_nodes)
+
     def walk_node(self, place: dict) -> int:
-        return self.nearest_raw(place, self._walk_nodes)
+        return self._nearest(place["lon"], place["lat"], False)
 
     def drive_node(self, place: dict) -> int:
-        return self.nearest_raw(place, self._drive_nodes)
+        return self._nearest(place["lon"], place["lat"], True)
 
     def gates(self, venue: dict) -> list[int]:
         """Entrances: the nearest path node on each side of a building."""

@@ -13,6 +13,7 @@ every random draw is seeded from the scenario itself.
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -209,6 +210,13 @@ def shuttle_line(campus: Campus, s: Scenario, lot: dict) -> str | None:
 
 def run_shuttles(demand: np.ndarray, buses: int, trip: float, seed: int, first_bus: float) -> tuple[dict, np.ndarray]:
     """Small lines are luckier or unluckier from run to run, so average several evenings of them."""
+    return _shuttle_runs(demand.astype(np.float64, copy=False).tobytes(), buses, trip, seed, first_bus)
+
+
+@lru_cache(maxsize=64)
+def _shuttle_runs(series, buses, trip, seed, first_bus):
+    # For example, staggering exits leaves the inbound shuttle queue unchanged.
+    demand = np.frombuffer(series, dtype=np.float64)
     runs = [shuttle_evening(demand, buses, trip, seed + 17 * k, first_bus) for k in range(8 if demand.sum() < 1500 else 1)]
     out = {k: np.mean([r[0][k] for r in runs], axis=0) for k in runs[0][0]}
     out = {k: v.round().astype(int).tolist() if k == "line" else round(float(v), 1) if k.startswith("wait") else round(float(v)) for k, v in out.items()}
@@ -268,12 +276,15 @@ def walk_crowd(campus: Campus, gates, src: Sources, series: np.ndarray, inbound:
                width: np.ndarray, background: np.ndarray, rounds: int = 5):
     """Assign walkers to paths, then let crowding push some of them elsewhere, and repeat."""
     flow = np.zeros((len(campus.edges), BINS))
+    # Keep edges from earlier rounds too, so rerouted traffic decays correctly.
+    touched = np.zeros(len(flow), dtype=bool)
     base = campus.walk_min / speed
     cap = width * CAPACITY_PER_M * STEP
-    cost, paths, quiet = base, [], busiest(background, 4)
+    # The ordinary-day flow is constant for twelve bins per hour.
+    cost, paths, quiet = base, [], background[:, ::60 // STEP].max(1)
+    new = np.zeros(flow.shape)
     for r in range(rounds):
         dist, pred = campus.walk.tree(gates, edge_cost=cost, nearest=True)[:2]
-        new = np.zeros_like(flow)
         paths = []
         for o, node in enumerate(src.nodes):
             hop = np.array(path_to_source(pred, node))
@@ -281,6 +292,7 @@ def walk_crowd(campus: Campus, gates, src: Sources, series: np.ndarray, inbound:
                 paths.append((np.array([], int), np.array([0.0]), hop))
                 continue
             edges = campus.walk.edges_between(hop[1:], hop[:-1])
+            touched[edges] = True
             clock_ = np.r_[0, np.cumsum(base[edges])]            # minutes from the origin
             paths.append((edges, clock_, hop))
             total = clock_[-1]
@@ -288,12 +300,22 @@ def walk_crowd(campus: Campus, gates, src: Sources, series: np.ndarray, inbound:
                 lag = -np.round((total - clock_[:-1]) / STEP).astype(int)
             else:                                                # series is leaving the gate
                 lag = np.round((total - clock_[1:]) / STEP).astype(int)
-            for k in np.unique(lag):
-                new[edges[lag == k]] += shift(series[o], int(k))
-        flow += (new - flow) / (r + 1)
+            # All edges in one lag group share an offset. Slice instead of
+            # allocating a shifted time series for each group.
+            cuts = np.flatnonzero(np.diff(lag)) + 1
+            for left, right in zip([0, *cuts], [*cuts, len(edges)]):
+                k = int(lag[left])
+                lo, hi = max(k, 0), min(BINS + k, BINS)
+                if lo < hi:
+                    new[edges[left:right], lo:hi] += series[o, lo-k:hi-k]
+        used = np.flatnonzero(touched)
+        previous = flow[used]
+        blended = previous + (new[used] - previous) / (r + 1)
+        flow[used] = blended
+        new[used] = 0
         # Judge each path by its busiest 20 minutes, which is what people react to.
-        busy, used = quiet.copy(), np.flatnonzero(flow.any(1))
-        busy[used] = busiest(flow[used] + background[used], 4)
+        busy = quiet.copy()
+        busy[used] = busiest(blended + background[used], 4)
         cost = base * (1 + 1.2 * np.minimum(busy / cap, 3) ** 3)
     return flow, paths
 
@@ -316,6 +338,8 @@ def queue_minutes(flow: np.ndarray, cap: np.ndarray) -> np.ndarray:
 def drive(campus: Campus, lots: np.ndarray, series: np.ndarray, inbound: bool, cap: np.ndarray, background, blocked, rounds=4):
     """Cars between gateways and lots, sharing the road with ordinary traffic."""
     flow = np.zeros((len(campus.edges), BINS))
+    # Keep edges from earlier rounds too, so rerouted traffic decays correctly.
+    touched = np.zeros(len(flow), dtype=bool)
     base = campus.drive_min.copy()
     base[blocked] = 200
     cost = base
@@ -326,8 +350,8 @@ def drive(campus: Campus, lots: np.ndarray, series: np.ndarray, inbound: bool, c
     total = sum(pull.values())
     split = {k: v / total for k, v in pull.items()}
     ordinary = busiest(background[None, :], 6)[0] * cap
+    new = np.zeros(flow.shape)
     for r in range(rounds):
-        new = np.zeros_like(flow)
         for g in campus.gateways:
             root = campus.drive_node(g)
             dist, pred = campus.drive.tree(root, edge_cost=cost, reverse=not inbound)
@@ -340,10 +364,15 @@ def drive(campus: Campus, lots: np.ndarray, series: np.ndarray, inbound: bool, c
                 u, v = (hop[1:], hop[:-1]) if inbound else (hop[:-1], hop[1:])
                 edges = campus.drive.edges_between(u, v)
                 paths[g["id"], int(lots[i])] = edges[::-1] if inbound else edges
+                touched[edges] = True
                 new[edges] += series[i] * split[g["id"]][i]
-        flow += (new - flow) / (r + 1)
-        busy, used = ordinary.copy(), np.flatnonzero(flow.any(1))
-        busy[used] = busiest(flow[used] + cap[used, None] * background, 6)
+        used = np.flatnonzero(touched)
+        previous = flow[used]
+        blended = previous + (new[used] - previous) / (r + 1)
+        flow[used] = blended
+        new[used] = 0
+        busy = ordinary.copy()
+        busy[used] = busiest(blended + cap[used, None] * background, 6)
         cost = base * (1 + .8 * np.minimum(busy / cap, 3) ** 4)
     return flow, paths, split
 
@@ -439,7 +468,7 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
     width = campus.width * (wx["width"] if wet else 1)
     blocked = np.zeros(len(campus.edges), bool)
     if "open_streets" in s.measures:
-        mids = np.array([campus.xy[[x["a"], x["b"]]].mean(0) for x in campus.edges])
+        mids = campus.midpoints
         near = np.hypot(*(mids - [venue["lon"] * MX, venue["lat"] * MY]).T) < 520
         blocked = near & np.array([x["cls"] in ("secondary", "tertiary", "residential", "unclassified") for x in campus.edges])
         if jpj:                                              # Massie Road past the doors, not Emmet Street or the garage exits
@@ -499,15 +528,17 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
             lot_queue += waiting * STEP
     drive_in, car_paths, _ = drive(campus, lots, car_in, True, cap, ordinary, blocked)
     drive_out, out_paths, split = drive(campus, lots, car_out, False, cap, ordinary, blocked)
-    drive_flow = drive_in + drive_out
-    usual_cars = lambda f: np.where(f.max(1) > 0, 1, 0)[:, None] * cap[:, None] * ordinary
-    vc = (drive_flow + usual_cars(drive_flow)) / cap[:, None]
-    # Lot exits are metered above, so only real streets can add a queue on top.
-    street_only = np.where([x["cls"] == "service" for x in campus.edges], 0, 1)
-    jam_out = queue_minutes(drive_out + usual_cars(drive_out), cap) * street_only
-    jam_in = queue_minutes(drive_in + usual_cars(drive_in), cap) * street_only
-
-    del drive_in, drive_out, drive_flow
+    # Background cars only enter the model on roads used by event traffic.
+    roads = np.flatnonzero((drive_in.max(1) > 0) | (drive_out.max(1) > 0))
+    incoming, outgoing = drive_in[roads], drive_out[roads]
+    vc = np.zeros(drive_in.shape)
+    background = cap[roads, None] * ordinary
+    vc[roads] = (incoming + outgoing + background) / cap[roads, None]
+    street = np.array([campus.edges[i]["cls"] != "service" for i in roads])
+    jam_in, jam_out = np.zeros(len(cap)), np.zeros(len(cap))
+    jam_in[roads] = queue_minutes(incoming + background * (incoming.max(1) > 0)[:, None], cap[roads]) * street
+    jam_out[roads] = queue_minutes(outgoing + background * (outgoing.max(1) > 0)[:, None], cap[roads]) * street
+    del drive_in, drive_out
     # When is each lot's traffic gone? Its last car plus the worst queue on the way out.
     gone, weight, street_queue, wait_out = [], [], 0.0, np.zeros(len(lots))
     for row, i in enumerate(lots):
@@ -525,13 +556,16 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
     if gone:
         order = np.argsort(gone)
         clear = float(np.array(gone)[order][np.searchsorted(np.cumsum(np.array(weight)[order]), .95 * sum(weight))])
-    crowded = np.maximum(walk_day + walk_flow, 0) / STEP / width[:, None]
+    # Only edges with event walkers contribute to the event's delay.
+    active = np.flatnonzero(walk_flow.max(1) > 0)
+    event_flow = walk_flow[active]
+    crowded = np.maximum(walk_day[active] + event_flow, 0) / STEP / width[active, None]
     # Person-minutes spent on paths that are crowded or worse. One number to compare options with.
-    squeezed = float((np.where(crowded > 49, walk_flow, 0) * campus.walk_min[:, None]).sum())
+    squeezed = float((np.where(crowded > 49, event_flow, 0) * campus.walk_min[active, None]).sum())
     waits = [x["after"]["wait_p90"] for x in shuttles] or [0]
     # One yardstick for comparing plans: minutes the average person loses to crowds, queues and hunting for a space.
-    slow = 1.2 * np.minimum(crowded / CAPACITY_PER_M, 3) ** 3 * campus.walk_min[:, None]
-    lost = {"walking": float((walk_flow * slow).sum()), "shuttles": sum(x[w]["riders"] * x[w]["wait_avg"] for x in shuttles for w in ("before", "after")),
+    slow = 1.2 * np.minimum(crowded / CAPACITY_PER_M, 3) ** 3 * campus.walk_min[active, None]
+    lost = {"walking": float((event_flow * slow).sum()), "shuttles": sum(x[w]["riders"] * x[w]["wait_avg"] for x in shuttles for w in ("before", "after")),
             "leaving lots": lot_queue * p.party, "traffic": street_queue * p.party, "finding a space": overflow * p.party * NO_SPACE}
     lost = {k: round(float(v) / e.attendees, 1) for k, v in lost.items()}
     metrics = {"lost": round(sum(lost.values()), 1),
@@ -723,9 +757,9 @@ def day_kpis(campus, s, usual, day) -> list[dict]:
 
 def pack_flow(flow: np.ndarray, floor: float) -> dict:
     """Keep only edges that matter, as whole numbers, on the output grid."""
-    f = flow[:, :BINS // OUT * OUT].reshape(len(flow), -1, OUT).max(2)
-    keep = np.flatnonzero(f.max(1) >= floor)
-    return {"edges": keep.tolist(), "values": np.rint(f[keep]).astype(int).tolist()}
+    keep = np.flatnonzero(flow.max(1) >= floor)
+    f = flow[keep, :BINS // OUT * OUT].reshape(len(keep), BINS // OUT, OUT).max(2)
+    return {"edges": keep.tolist(), "values": np.rint(f).astype(int).tolist()}
 
 
 def sample_agents(campus, src, paths_in, paths_out, arrive, leave, car_paths, lots, used, car_in, speed, seed, walkers=2600, cars=900) -> dict:
@@ -799,6 +833,14 @@ def effects(now: dict, then: dict) -> list[dict]:
 
 
 def recommend(s: Scenario, result: dict, progress=lambda done, note: None, *, trial=None) -> dict:
+    for update in recommendation_steps(s, result, trial=trial):
+        if "run" in update:
+            progress(update["run"], update["note"])
+        if "advice" in update:
+            return update["advice"]
+
+
+def recommendation_steps(s: Scenario, result: dict, *, trial=None):
     """Find a short list of measures that work together.
 
     First each measure runs alone. Then the best one is kept and the others are tried on
@@ -806,23 +848,32 @@ def recommend(s: Scenario, result: dict, progress=lambda done, note: None, *, tr
     Trying every combination could take 64 runs; this takes about 10 and shows its reasons.
     """
     if not s.event or s.event.attendees < BIG:
-        return {"options": [], "plan": None, "runs": 0}
+        yield {"advice": {"options": [], "plan": None, "runs": 0}}
+        return
     now, runs = result["metrics"], 0
 
-    def attempt(measures: list[str]) -> dict:
+    def attempt(measures: list[str]):
         nonlocal runs
         runs += 1
-        progress(runs, MEASURES[measures[-1]])
+        yield {"run": runs, "note": " + ".join(MEASURES[m] for m in measures)}
         return (trial or simulate)(s.model_copy(update={"measures": sorted([*s.measures, *measures])}), detail=False)
 
-    alone = {m: attempt([m]) for m in measures_for(s)}
-    options = [{"measure": m, "title": MEASURES[m], "needs": NEEDS[m], "effects": effects(now, r["metrics"]), "lost": r["metrics"]["lost"]} for m, r in alone.items()]
+    alone, options = {}, []
+    for m in measures_for(s):
+        r = yield from attempt([m])
+        alone[m] = r
+        option = {"measure": m, "title": MEASURES[m], "needs": NEEDS[m],
+                  "effects": effects(now, r["metrics"]), "lost": r["metrics"]["lost"]}
+        options.append(option)
+        yield {"option": option}
     options.sort(key=lambda o: o["lost"])
     worth = max(.05 * now["lost"], .3)
     useful = [o["measure"] for o in options if o["lost"] < now["lost"] - .1]
     chosen, best, steps = [], result, []
     while useful and len(chosen) < 3:
-        tries = {m: alone[m] if not chosen else attempt([*chosen, m]) for m in useful}
+        tries = {}
+        for m in useful:
+            tries[m] = (yield from attempt([*chosen, m])) if chosen else alone[m]
         pick = min(tries, key=lambda m: tries[m]["metrics"]["lost"])
         saved = best["metrics"]["lost"] - tries[pick]["metrics"]["lost"]
         if saved < worth:
@@ -835,7 +886,7 @@ def recommend(s: Scenario, result: dict, progress=lambda done, note: None, *, tr
             "kpis": best["kpis"]} if steps else None
     if plan and {"stagger_exit", "early_doors"} & set(chosen):
         plan["note"] = "Extra time fans choose to spend at the venue, before or after, is not counted as lost."
-    return {"options": options, "plan": plan, "runs": runs}
+    yield {"advice": {"options": options, "plan": plan, "runs": runs}}
 
 
 def assumptions(s: Scenario) -> list[str]:

@@ -125,6 +125,10 @@ The report flags false alarms and missed fills separately from numerical errors.
 
 The Docker image serves the React production build and FastAPI together. It accepts `PORT` (default 8000). Use the included `render.yaml` with Render Blueprints on the branch containing these changes. It requests one free web service with manual deploys, one simulation slot, a bounded memory cache and no paid AI or database. Check `/api/health` and run a custom game after deployment. The free service may need to wake up. Without Postgres, cached scenarios and share links can expire on eviction or restart. Keep credentials out of the web build.
 
+The image build prepares scheduled games and common campus traffic patterns for clear weather, rain and snow. A custom game reuses the matching background and computes event traffic and queues with the requested settings. Unmatched backgrounds are calculated on demand.
+
+In staff mode, `POST /api/advice/stream` returns a progress event before each trial, each single change as it completes, then the final recommendation. The best single change shown during the search can differ from the final combination. Retry can reuse completed trials while they remain cached. Clients that only need the final response can use `POST /api/advice`.
+
 ## What's real and what's estimated
 
 | Real | Estimated |

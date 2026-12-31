@@ -14,6 +14,8 @@ How it works
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -149,20 +151,55 @@ def affinity(closed: dict, other: dict) -> float:
 
 def ordinary_day(campus: Campus, s: Scenario) -> Day:
     """A full day without an event. Cached, because many scenarios share one."""
+    return _day(_background(s).model_dump_json())
+
+
+def _background(s: Scenario) -> Scenario:
     base = s.model_copy(update={"event": None, "measures": [], "copeley": "open", "title": ""})
-    return _day(base.model_dump_json())
+    # Ordinary traffic uses hourly weather, even when game inputs use minutes.
+    w = base.weather
+    start = (w.start // 60) * 60
+    end = ((w.end + 59) // 60) * 60
+    if w.kind == "clear":
+        start, end = 0, 1560
+    base.weather = w.model_copy(update={"start": start, "end": end})
+    return base
 
 
-@lru_cache(maxsize=64)
+def save_day(directory: Path, scenario: Scenario):
+    """Freeze the background only. Event demand and interventions remain live."""
+    base = _background(scenario)
+    day = ordinary_day(get_campus(), base)
+    target = directory / f"day-{base.key()}.npz"
+    routes = list(day.bus_load)
+    np.savez_compressed(target, occupancy=day.occupancy, walk_flow=day.walk_flow, unplaced=day.unplaced,
+                        routes=routes, seats=[day.bus_seats[r] for r in routes],
+                        riders=[day.bus_riders[r] for r in routes],
+                        **{f"load_{i}": day.bus_load[r] for i, r in enumerate(routes)})
+
+
+def read_day(path: Path) -> Day:
+    with np.load(path, allow_pickle=False) as d:
+        routes = d["routes"].tolist()
+        return Day(d["occupancy"], d["walk_flow"],
+                   {r: d[f"load_{i}"] for i, r in enumerate(routes)},
+                   dict(zip(routes, d["seats"])), dict(zip(routes, d["riders"])), float(d["unplaced"]))
+
+
+@lru_cache(maxsize=20)
 def _day(body: str) -> Day:
     s, campus = Scenario.model_validate_json(body), get_campus()
+    if directory := os.environ.get("GROUNDS_FORECASTS"):
+        path = Path(directory) / f"day-{s.key()}.npz"
+        if path.is_file():
+            return read_day(path)
     occ, unplaced = occupancy(campus, s)
     churn = np.array([CHURN[b["kind"]] for b in campus.buildings])[:, None]
     leaving = occ * churn
     arriving = np.roll(occ, -1, axis=1) * churn
     arriving[:, -1] = occ[:, -1] * churn[:, 0]
 
-    dist, pred = campus.zone_trees
+    dist, _ = campus.zone_trees
     minutes = dist[:, campus.zone_nodes]
     pull = np.exp(-minutes / 9.0)
     np.fill_diagonal(pull, 0)
@@ -180,7 +217,7 @@ def _day(body: str) -> Day:
         for rid, (share, board, alight) in shares.items():
             add_riders(load[rid], riders[rid], trips * share, board, alight, h)
 
-    flow = load_walkers(campus, pred, dist, walkers)
+    flow = load_walkers(campus, walkers)
     gaps = headways(campus, s)
     return Day(occ, flow, {r: v.cumsum(0).max(0) for r, v in load.items()},
                {r: 60 / g * BUS_SEATS for r, g in gaps.items()}, riders, unplaced)
@@ -232,17 +269,17 @@ def bus_choice(campus: Campus, s: Scenario, walk_minutes: np.ndarray, to_stop=No
     return at
 
 
-def load_walkers(campus: Campus, pred, dist, walkers) -> np.ndarray:
-    """Push every origin's walkers down its shortest-path tree, deepest nodes first."""
-    flow = np.zeros((len(campus.edges), walkers.shape[2]), dtype=np.float32)
-    for o in range(len(pred)):
-        demand = np.zeros((campus.walk.n, walkers.shape[2]), dtype=np.float32)
-        np.add.at(demand, campus.zone_nodes, walkers[o])
-        active = np.unique(campus.zone_nodes)
-        depth = np.full(campus.walk.n, -1)
-        depth[campus.zone_nodes[o]] = 0
+@lru_cache(maxsize=1)
+def _walking_trees(campus: Campus):
+    """Compact the fixed routes once. Only the trip counts vary across days."""
+    _, pred = campus.zone_trees
+    active = np.unique(campus.zone_nodes)
+    offsets, starts, children, parents, depths, edges = [0], [], [], [], [], []
+    for o, root in enumerate(campus.zone_nodes):
+        depth = np.full(campus.walk.n, -1, dtype=np.int32)
+        depth[root] = 0
         chain = []
-        for node in active:                       # mark only branches that lead somewhere
+        for node in active:
             stack = []
             while depth[node] < 0 and pred[o, node] >= 0:
                 stack.append(node)
@@ -250,14 +287,36 @@ def load_walkers(campus: Campus, pred, dist, walkers) -> np.ndarray:
             for up in reversed(stack):
                 depth[up] = depth[pred[o, up]] + 1
                 chain.append(up)
-        chain = np.array(chain, dtype=int)
-        if not len(chain):
-            continue
-        order = np.argsort(-depth[chain], kind="stable")
-        chain = chain[order]
-        cuts = np.flatnonzero(np.diff(depth[chain])) + 1
-        for level in np.split(chain, cuts):
-            up = pred[o, level]
-            flow[campus.walk.edges_between(up, level)] += demand[level]
-            np.add.at(demand, up, demand[level])
+        chain = np.asarray(chain, dtype=np.int32)
+        up = pred[o, chain]
+        # A compact index for each (origin, node) on a route to a building.
+        local = np.full(campus.walk.n, offsets[-1], dtype=np.int32)
+        local[chain] = offsets[-1] + 1 + np.arange(len(chain))
+        starts.append(local[campus.zone_nodes])
+        children.append(local[chain])
+        parents.append(local[up])
+        depths.append(depth[chain])
+        edges.append(campus.walk.edges_between(up, chain))
+        offsets.append(offsets[-1] + 1 + len(chain))
+    child, parent, depth = map(np.concatenate, (children, parents, depths))
+    order = np.argsort(-depth, kind="stable")
+    levels = np.split(order, np.flatnonzero(np.diff(depth[order])) + 1)
+    return offsets[-1], np.concatenate(starts), child, np.concatenate(edges), [
+        (child[level], parent[level]) for level in levels
+    ]
+
+
+def load_walkers(campus: Campus, walkers) -> np.ndarray:
+    """Accumulate one tree depth at a time across all origins, deepest first."""
+    size, starts, child, edges, levels = _walking_trees(campus)
+    hours = walkers.shape[2]
+    demand = np.zeros((size, hours), dtype=np.float32)
+    np.add.at(demand, starts, walkers.reshape(-1, hours))
+    for nodes, parents in levels:
+        np.add.at(demand, parents, demand[nodes])
+    flow = np.zeros((len(campus.edges), hours), dtype=np.float32)
+    # Keep the original origin order for reproducible floating-point totals.
+    for i in range(0, len(child), 8192):
+        block = slice(i, i + 8192)
+        np.add.at(flow, edges[block], demand[child[block]])
     return flow

@@ -37,7 +37,19 @@ export const loadNetwork = () => send<number[][]>("./network.json");
 
 export const loadBuses = () => send<{ buses: LiveBus[] }>("/api/buses").then((r) => r.buses);
 
+// Keep recent map frames for toggling a plan and its baseline without a round trip.
+const maps = new Map<string, Result>();
 export async function runScenario(s: Scenario): Promise<Result> {
+  const key = fingerprint(s);
+  const hit = maps.get(key);
+  if (hit) return { ...hit, scenario: s };
+  const result = await loadScenario(s);
+  if (maps.size >= 6) maps.delete(maps.keys().next().value!);
+  maps.set(key, result);
+  return result;
+}
+
+async function loadScenario(s: Scenario): Promise<Result> {
   // Results are cached by content, so put this visitor's own title back on.
   if (!DEMO) return { ...(await send<Result>("/api/scenarios", s)), scenario: s };
   const file = (await recorded()).runs[fingerprint(s)];
@@ -47,9 +59,36 @@ export async function openScenario(id: string): Promise<Result> {
   const r = await send<Result>(`/api/scenarios/${encodeURIComponent(id)}`);
   return r.timeline ? r : runScenario({ ...r.scenario, copeley: r.scenario.copeley ?? "open" });      // saved by an older version
 }
-export async function getAdvice(s: Scenario, progress?: Progress): Promise<Advice> {
-  if (!DEMO) return send("/api/advice", s);
-  return (await recorded()).advice[fingerprint(s)] ?? engine<Advice>("advice", { scenario: s }, progress);
+type Option = Advice["options"][number];
+type Update = { run: number; note: string } | { option: Option } | { advice: Advice } | { error: string };
+
+export async function getAdvice(s: Scenario, progress?: Progress, onOption?: (o: Option) => void, signal?: AbortSignal): Promise<Advice> {
+  if (DEMO) return (await recorded()).advice[fingerprint(s)] ?? engine<Advice>("advice", { scenario: s }, progress);
+  if (!signal) return send("/api/advice", s);
+  const res = await fetch("/api/advice/stream", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s), signal,
+  });
+  if (!res.ok || !res.body) throw new Error("Comparison unavailable");
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error("Incomplete comparison");
+      const lines = (pending + value).split("\n");
+      pending = lines.pop()!;
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        const update: Update = JSON.parse(line.slice(6));
+        if ("error" in update) throw new Error(update.error);
+        if ("advice" in update) return update.advice;
+        if ("option" in update) onOption?.(update.option);
+        else progress?.(update.run, update.note);
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 }
 export async function ask(text: string, minute: number, s: Scenario, near: string | null, role: Role, live: { campus: Campus; signal: AbortSignal; onText: (text: string) => void }): Promise<Answer> {
   const today = { day_type: s.day_type, weekend: s.weekend };

@@ -13,7 +13,7 @@ from threading import Condition, Lock
 from .campus import DATA, get_campus
 from .planning import Analysis, analyze
 from .scenario import Scenario
-from .simulate import recommend, simulate
+from .simulate import recommend, recommendation_steps, simulate
 from .store import MemoryStore, Store, make_store
 
 MODEL = "5"                                   # bump when simulation results should change
@@ -36,7 +36,7 @@ class Service:
         self.available = Condition()
         self.summaries = MemoryStore(limit=128)
         directory = os.environ.get("GROUNDS_FORECASTS")
-        self.baked = {p.name: p for p in Path(directory).iterdir() if p.is_file()} if directory else {}
+        self.baked = {p.name: p for p in Path(directory).iterdir() if p.is_file() and not p.suffix} if directory else {}
         self.running: dict[str, Lock] = {}
         self.guard = Lock()
 
@@ -138,3 +138,15 @@ class Service:
         self.check(req.scenario)
         return self._once(self.key(req.scenario, req.tag()), req.scenario, lambda: analyze(
             req, progress, trial=self._trial), batch=True)
+
+    def advice_updates(self, s: Scenario):
+        """Stream completed trials. Identical requests share the per-trial cache."""
+        key = self.key(s, "advice")
+        if cached := self.saved(key):
+            yield {"advice": json.loads(gzip.decompress(cached))}
+            return
+        for update in recommendation_steps(s, self._trial(s), trial=self._trial):
+            if "advice" in update:
+                body = gzip.compress(json.dumps(update["advice"], separators=(",", ":")).encode(), 5)
+                self.store.put(key, s.model_dump(), body)
+            yield update
