@@ -14,7 +14,7 @@ from threading import Lock, Thread
 import anthropic
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
@@ -146,6 +146,25 @@ def buses(response: Response):
 def analysis(query: Analysis, request: Request):
     run_limit.take(visitor(request))
     return zipped(service.analysis(query), request, "no-store")
+
+
+@app.post("/api/advice/stream")
+def stream_advice(s: Scenario, request: Request):
+    run_limit.take(visitor(request))
+    service.check(s)
+
+    def events():
+        # Each iteration runs at most one trial in Starlette's worker pool.
+        # Disconnecting between events stops the remaining search.
+        yield ": starting\n\n"
+        try:
+            for update in service.advice_updates(s):
+                yield f"data: {json.dumps(update)}\n\n"
+        except Busy:
+            yield 'data: {"error":"The simulator is busy. Retry to resume the comparison."}\n\n'
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
 
 
 @app.post("/api/advice")

@@ -1,8 +1,8 @@
 import Planning from "./Planning";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEMO, ask, explain, fingerprint, getAdvice, loadBase, loadBuses, loadCampus, loadNetwork, openScenario, runScenario } from "./api";
 import Answer from "./Answer";
-import CampusMap, { type Target, type View } from "./CampusMap";
+import MapView, { type Target, type View } from "./CampusMap";
 import Editor from "./Editor";
 import GameForm from "./GameForm";
 import { startEngine } from "./engine";
@@ -12,6 +12,9 @@ import Results from "./Results";
 import Timeline, { span } from "./Timeline";
 import type { Advice, Base, Campus, EngineState, LiveBus, Place, Result, Role, Scenario } from "./types";
 import { JPJ, PLAIN, PRESETS, QUESTIONS, bare, clock, fromGame, modelName, nextGame, sameScenario, the } from "./util";
+
+const CampusMap = memo(MapView);
+const NO_BUSES: LiveBus[] = [];
 
 const VIEWS: Record<View, { label: string; key?: string[] }> = {
   change: { label: "Changes", key: ["Better", "Worse"] },
@@ -63,7 +66,8 @@ export default function App() {
   const [view, setView] = useState<View>("driving");
   const [liveBuses, setLiveBuses] = useState<LiveBus[] | null>([]);      // null when the tracker is down
   const shown = useRef("");                                // the game on the map, so comparing plans keeps your place
-  const planned = useRef("");                              // which game the plan on screen is for
+  const [retry, setRetry] = useState(0);
+  const [partial, setPartial] = useState<Advice["options"]>([]);
   const strayed = useRef(false);                           // an answer moved the map away from the game
   const turn = useRef(0);                                  // ignore answers to questions we've moved on from
 
@@ -159,16 +163,30 @@ export default function App() {
     });
   };
 
-  // Only staff see the plan. It belongs to the game with nothing changed, so trying a change doesn't start the search again.
+  // Applying a measure keeps the same comparison. A new game cancels the old one.
+  const game = result && fingerprint(bare(result.scenario));
+  const current = advice?.for === game ? advice : null;
   useEffect(() => {
-    if (role !== "staff" || !result?.scenario.event || result.scenario.event.attendees < 2500) return;
-    const base = bare(result.scenario), key = fingerprint(base);
-    if (planned.current === key) return;
-    planned.current = key;
-    setAdvice({ for: key, found: null }); setProgress(null); setBriefing(null);
-    const mine = () => planned.current === key;
-    getAdvice(base, (done, note) => mine() && setProgress({ done, note })).then((found) => mine() && setAdvice({ for: key, found }), () => mine() && setAdvice({ for: key, found: null, failed: true }));
-  }, [role, result]);
+    if (role !== "staff" || !game || !result?.scenario.event || result.scenario.event.attendees < 2500) return;
+    const ctl = new AbortController(), { signal } = ctl;
+    const base = bare(result.scenario);
+    setAdvice({ for: game, found: null });
+    setProgress(null); setPartial([]); setBriefing(null);
+    const timeout = window.setTimeout(() => {
+      ctl.abort();
+      setAdvice({ for: game, found: null, failed: true });
+    }, 180_000);
+    getAdvice(base,
+      (done, note) => { if (!signal.aborted) setProgress({ done, note }); },
+      option => { if (!signal.aborted) setPartial(previous => [...previous, option]); },
+      signal,
+    ).then(found => {
+      if (!signal.aborted) setAdvice({ for: game, found });
+    }, () => {
+      if (!signal.aborted) setAdvice({ for: game, found: null, failed: true });
+    }).finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); ctl.abort(); };
+  }, [role, game, retry]);
 
   const become = (next: Role) => {
     setRole(next); setReply(null); setQuestion("");
@@ -206,7 +224,7 @@ export default function App() {
   }, [view]);
 
   // On a phone the results sit below the fold, so bring a newly picked game up. Scroll the panel only, never the page.
-  const game = result && fingerprint(bare(result.scenario)), last = useRef(game);
+  const last = useRef(game);
   useEffect(() => {
     const panel = document.querySelector(".panel"), form = document.querySelector<HTMLElement>(".game");
     if (last.current && game !== last.current && !reply && panel && form && matchMedia("(max-width: 820px)").matches) panel.scrollTop += form.getBoundingClientRect().top - panel.getBoundingClientRect().top;
@@ -221,7 +239,7 @@ export default function App() {
   return (
     <div className="app">
       <div className="map" aria-label="3D map of the University of Virginia">
-        <CampusMap {...data} result={result} before={before} minute={minute} view={view} playing={playing} selected={selected} target={target} places={places} hotspots={result.hotspots} liveBuses={liveBuses ?? []} onPick={setSelected} />
+        <CampusMap {...data} result={result} before={before} minute={minute} view={view} playing={playing} selected={selected} target={target} places={places} hotspots={result.hotspots} liveBuses={liveBuses ?? NO_BUSES} onPick={setSelected} />
       </div>
       <aside className="panel">
         <header>
@@ -250,7 +268,9 @@ export default function App() {
         </section>
         <GameForm games={data.campus.games} shown={result.scenario} busy={!!busy} locked={locked} onRun={(s) => { setReply(null); run(s); }} />
         {editing ? <Editor campus={data.campus} start={result.scenario} busy={!!busy} onRun={run} onCancel={() => setEditing(false)} />
-          : big ? <Answer role={role} locked={locked && !ai} briefing={briefing} onBrief={onBrief} result={result} before={before} advice={advice?.found ?? null} failed={!!advice?.failed} progress={progress?.done ?? 0} busy={!!busy} onRun={run} />
+          : big ? <Answer role={role} locked={locked && !ai} briefing={briefing} onBrief={onBrief} result={result} before={before} advice={current?.found ?? null}
+              partial={current ? partial : []} failed={!!current?.failed} onRetry={() => setRetry(x => x + 1)}
+              progress={current ? progress : null} busy={!!busy} onRun={run} />
           : <section className="answer"><h2>{result.scenario.title}</h2>
               <dl className="kpis">{result.kpis.map((k) => <div key={k.label}><dt>{k.label}</dt><dd>{k.value}</dd><dd>{k.detail}</dd></div>)}</dl>
               <p className="note">Estimates from a model, not real counts.</p></section>}

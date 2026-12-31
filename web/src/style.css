@@ -149,3 +149,6 @@ details { font-size: 14px; } summary { cursor: pointer; font-weight: 600; } deta
 .planning .current { color: var(--brick); font-weight: 700; }
 .planning th:first-child, .planning td:first-child { text-align: left; }
 .planning [role=alert] { color: var(--brick); }
+.comparison-status { font-size: 14px; color: var(--soft); }
+.comparison-status strong { display: block; background: #ecf7f0; color: #165c34; padding: 9px 12px; border-radius: 6px; }
+.comparison-status button { margin-top: 8px; }
