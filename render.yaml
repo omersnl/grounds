@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: grounds-uva
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: WARM
+        value: "0"
+      - key: SIM_SLOTS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: CACHE_ITEMS
+        value: "32"

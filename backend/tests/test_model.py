@@ -106,9 +106,12 @@ def test_jpj_uses_basketball_lots_not_football_ones(campus, jpj_result):
     assert [x["name"] for x in jpj_result["shuttles"]] == ["The Park shuttle"]
 
 
-def test_lots_by_the_doors_fill_first(jpj_result):
-    full = {l["id"]: l["full_minute"] for l in jpj_result["lots"]}
-    assert full["arena-parking-garage"] is not None and full["darden-parking-garage"] is None
+def test_reserved_demand_at_jpj(jpj_result):
+    lots = {l["id"]: l for l in jpj_result["lots"]}
+    reserved = sum(l["cars"] for l in lots.values() if l["rule"] == "pass")
+    assert reserved == pytest.approx(jpj_result["event"]["cars"] * .40, abs=2)
+    assert lots["arena-parking-garage"]["full_minute"] is None
+    assert lots["darden-parking-garage"]["full_minute"] is None
 
 
 def test_nobody_parks_before_the_lots_open(jpj_result):

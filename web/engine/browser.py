@@ -5,6 +5,7 @@ import json
 from grounds.agent import rules
 from grounds.campus import get_campus
 from grounds.scenario import Scenario
+from grounds.planning import Analysis
 from grounds.service import Service
 from grounds.simulate import recommend, simulate
 from grounds.store import MemoryStore
@@ -39,5 +40,7 @@ def brief(a):
 
 def handle(name, body, progress):
     a = json.loads(body)
+    if name == "analysis":
+        return gzip.decompress(service.analysis(Analysis.model_validate(a), progress)).decode()
     out = advice(a, progress) if name == "advice" else {"run": run, "ask": ask, "brief": brief}[name](a)
     return json.dumps(out, separators=(",", ":"))

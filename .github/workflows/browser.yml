@@ -1,0 +1,38 @@
+name: Browser tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      WARM: "0"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pip install ./backend
+      - run: npm ci && npm run build && npx playwright install --with-deps chromium
+        working-directory: web
+      - name: Exercise the full stack and browser worker
+        run: |
+          uvicorn grounds.api:app --app-dir backend --port 8000 &
+          cd web
+          mkdir -p ../data/demo
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/api/campus -o ../data/demo/campus.json
+          npm run test:e2e
+          python ../pipeline/build_engine.py
+          VITE_DEMO=1 npx vite build --outDir dist-demo
+          cp -r ../data/demo dist-demo/demo
+          cp -r ../data/engine dist-demo/engine
+          echo '{"runs":{},"advice":{},"graph":{},"answers":{}}' > dist-demo/demo/tape.json
+          python -m http.server 8081 --bind 127.0.0.1 --directory dist-demo &
+          curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8081/ -o /dev/null
+          GROUNDS_URL=http://127.0.0.1:8081 npm run test:e2e

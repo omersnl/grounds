@@ -158,24 +158,42 @@ def park(campus: Campus, s: Scenario, cars: float, arrive: np.ndarray, venue: di
         open_now = spaces * np.array([{"free": .95, "paid": paid, "pass": .95, "unknown": 0}.get(x, np.nan) for x in status])
         open_now = np.where(np.isnan(open_now), spaces * shut, open_now)
         price = np.array([{"paid": 9.0}.get(x, 0) for x in status])
-        price -= np.array([6.0 if x == "pass" else 0 for x in status])        # pass holders go to their lot
     shuttle_ok = np.array([bool(shuttle_line(campus, s, l)) and not small for l in campus.parking])
     effort = np.where(shuttle_ok, np.minimum(minutes, 22), minutes) + price
-    used, left, when = np.zeros(len(spaces)), 0.0, np.zeros((len(spaces), BINS))
-    appeal = np.exp(-effort / 7)
-    for t in np.flatnonzero(arrive):
-        coming = cars * arrive[t]
-        for _ in range(12):
-            room = open_now - used
-            pull = room * appeal
-            if coming < 1e-3 or pull.sum() < 1e-6:
-                break
-            put = np.minimum(pull / pull.sum() * coming, room)
-            used += put
-            when[:, t] += put
-            coming -= put.sum()
-        left += coming
+    reserved = np.array([x == "pass" for x in status]) if not small else np.zeros(len(status), bool)
+    share = pass_share(s) if reserved.any() else 0.
+    used, left, when = allocate_cars(cars * arrive, open_now, np.exp(-effort / 7), reserved, share)
     return used, open_now, minutes, float(left), when / np.maximum(used, 1e-9)[:, None]
+
+
+def pass_share(s: Scenario) -> float:
+    """Illustrative share of arriving cars with passes, pending permit counts."""
+    return .40 if at_jpj(s) else .20
+
+
+def allocate_cars(arriving, spaces, appeal, reserved, share):
+    """Permit demand gets first access to reserved lots. Excess joins public demand."""
+    used = np.zeros_like(spaces, dtype=float)
+    when = np.zeros((len(spaces), len(arriving)))
+    left = 0.
+
+    def place(count, eligible, t):
+        for _ in range(len(spaces) + 1):
+            room = np.maximum(0, spaces - used)
+            pull = room * appeal * eligible
+            total = pull.sum()
+            if count <= 1e-9 or total <= 0:
+                break
+            put = np.minimum(count * (pull / total), room)
+            used[:] += put
+            when[:, t] += put
+            count -= put.sum()
+        return max(0., count)
+
+    for t in np.flatnonzero(arriving):
+        spill = place(arriving[t] * share, reserved, t)
+        left += place(arriving[t] * (1 - share) + spill, ~reserved, t)
+    return used, left, when
 
 
 def shuttle_line(campus: Campus, s: Scenario, lot: dict) -> str | None:
@@ -455,6 +473,8 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
     flow_in, paths_in = walk_crowd(campus, gates, src, series_in, True, speed_in, width, walk_day)
     flow_out, paths_out = walk_crowd(campus, gates, src, series_out, False, speed_out, width, walk_day)
     walk_flow = flow_in + flow_out
+    spots = hotspots(campus, walk_day + walk_flow, width, flow_in, flow_out)
+    del flow_in, flow_out
 
     # Cars: reach the lot a few minutes before the walk starts; leave as fast as the exits allow.
     lots = np.flatnonzero(used >= 1)
@@ -487,7 +507,7 @@ def simulate_event(campus: Campus, s: Scenario, day: Day, walk_day: np.ndarray, 
     jam_out = queue_minutes(drive_out + usual_cars(drive_out), cap) * street_only
     jam_in = queue_minutes(drive_in + usual_cars(drive_in), cap) * street_only
 
-    spots = hotspots(campus, walk_day + walk_flow, width, flow_in, flow_out)
+    del drive_in, drive_out, drive_flow
     # When is each lot's traffic gone? Its last car plus the worst queue on the way out.
     gone, weight, street_queue, wait_out = [], [], 0.0, np.zeros(len(lots))
     for row, i in enumerate(lots):
@@ -830,6 +850,8 @@ def assumptions(s: Scenario) -> list[str]:
                 "Police traffic control at big events lifts road capacity by 30%.",
                 f"Time lost per person adds up slow walking, shuttle and traffic queues, and {NO_SPACE} minutes for each car with nowhere to park.",
                 f"Shuttle fleet size ({3 if at_jpj(s) else 19} buses) is a guess. Shuttle lots are published."]
+        if s.event.attendees >= BIG:
+            out.append(f"Assume {pass_share(s):.0%} of cars have passes. Only those cars can use reserved lots. Excess joins public demand.")
         if at_jpj(s):
             out += ["Lot rules for basketball are published. Permit lots not on that list are treated as closed.",
                     "30% of a paid garage's spaces are still taken by commuters on a class-day evening."]

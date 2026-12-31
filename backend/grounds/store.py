@@ -75,4 +75,4 @@ class PostgresStore:
 
 def make_store() -> Store:
     url = os.environ.get("DATABASE_URL")
-    return PostgresStore(url) if url else MemoryStore()
+    return PostgresStore(url) if url else MemoryStore(limit=int(os.environ.get("CACHE_ITEMS", "200")))

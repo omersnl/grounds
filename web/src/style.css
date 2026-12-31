@@ -138,3 +138,14 @@ details { font-size: 14px; } summary { cursor: pointer; font-weight: 600; } deta
 @media (prefers-reduced-motion: no-preference) { .busy { animation: breathe 1.4s ease-in-out infinite alternate; } @keyframes breathe { to { opacity: .72; } } }
 .hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .game { border-top: 1px solid var(--line); padding-top: 18px; }
+
+.planning form, .planning .estimate { display: grid; gap: 10px; }
+.planning .limits { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 8px; }
+.planning label { font-size: 13px; font-weight: 600; }
+.planning input { display: block; width: 100%; padding: 8px 4px; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; }
+.planning .estimate { background: var(--wash); border-radius: 8px; padding: 12px; font-size: 14px; }
+.planning li { list-style: disc; margin-left: 18px; }
+.planning table { width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
+.planning .current { color: var(--brick); font-weight: 700; }
+.planning th:first-child, .planning td:first-child { text-align: left; }
+.planning [role=alert] { color: var(--brick); }

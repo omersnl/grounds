@@ -73,3 +73,8 @@ export async function explain(result: Result, advice: Advice, campus: Campus): P
 export async function getGraph(id: string): Promise<GraphNode | null> {
   return DEMO ? ((await recorded()).graph[id] ?? null) : send(`/api/graph/${encodeURIComponent(id)}`);
 }
+
+export function analyze<T>(scenario: Scenario, limits?: { budget: number; staff: number; buses: number }, progress?: Progress): Promise<T> {
+  const body = { scenario, limits };
+  return DEMO ? engine<T>("analysis", body, progress) : send<T>("/api/analysis", body);
+}
